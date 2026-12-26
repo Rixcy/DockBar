@@ -7,11 +7,18 @@ static BOOL sampleCursor(POINT* p) { *p = {GET_X_LPARAM(pointerPos), GET_Y_LPARA
 static vector<HWND> windows;
 static vector<HWND> sampleWindows() { return windows; }
 static Ident sampleId(HWND h) { return {L"", h == (HWND)1 ? L"Orc.exe" : h == (HWND)2 ? L"Mail.exe" : L"Notes.exe"}; }
+static vector<MenuItem> menu;
+static void captureMenu(vector<MenuItem> items, POINT, MenuPlace, std::function<void()> close) {
+    menu = std::move(items);
+    close();
+}
 #define GetMessagePos() pointerPos
 #define GetCursorPos sampleCursor
 #define appWindows sampleWindows
 #define identOf sampleId
+#define openMenu captureMenu
 #include "../src/dock.cpp"
+#undef openMenu
 #undef identOf
 #undef appWindows
 #undef GetMessagePos
@@ -175,14 +182,25 @@ int wmain(int argc, wchar_t** argv) {
     drag('O', 'L', -10);
     expect("L/MNO|#", "explicit dock lock prevents reordering");
     gP.locked = 0;
-    addSeparator(item('M'));
-    expect("L/M/NO|#", "add a separator next to a running app");
+    settle();
+    auto has = [](const wchar_t* command) {
+        return std::any_of(menu.begin(), menu.end(), [&](const MenuItem& m) { return m.text == command; });
+    };
+    for (char id : {'M', 'L', '#'}) {
+        mouse(WM_RBUTTONUP, id);
+        check(has(id == 'M' ? L"Quit" : L"Open") && !has(L"Add Separator") && !has(L"DockBar Settings\u2026"),
+              "an icon's right-click menu only contains commands for that icon");
+    }
+    mouse(WM_RBUTTONUP, '|');
+    check(has(L"Add Separator") && has(L"DockBar Settings\u2026"), "the divider keeps the dock controls");
+    dockAddSeparator();
+    expect("L/MNO/|#", "add a separator before the permanent divider");
     dockDestroy();
     gP.edge = EDGE_LEFT;
     dockCreate();
-    expect("L/M/NO|#", "both separators survive a change of dock edge");
+    expect("L/MNO/|#", "both separators survive a change of dock edge");
     drag('O', 'L', -10);
-    expect("OL/M/N|#", "side dock uses the same order");
+    expect("OL/MN/|#", "side dock uses the same order");
     dockDestroy();
     CoUninitialize();
     RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);

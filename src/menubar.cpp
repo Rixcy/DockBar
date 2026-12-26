@@ -5,7 +5,7 @@
 #include <powrprof.h>
 #include <cmath>
 
-enum Id { B_LOGO, B_APP, B_FILE, B_EDIT, B_VIEW, B_WINDOW, B_HELP, B_TRAY, B_BATTERY, B_SOUND, B_NET, B_SEARCH, B_CONTROL, B_CLOCK, B_COUNT }; // from B_COUNT on: other programs' icons
+enum Id { B_LOGO, B_APP, B_FILE, B_EDIT, B_VIEW, B_WINDOW, B_HELP, B_TRAY, B_DOCKBAR, B_BATTERY, B_SOUND, B_NET, B_SEARCH, B_CONTROL, B_CLOCK, B_COUNT }; // from B_COUNT on: other programs' icons
 enum Net { NET_NONE, NET_WIFI, NET_WIRED };
 
 static struct Status {
@@ -134,6 +134,14 @@ static void icon(G::Graphics& g, int id, G::RectF r, float cy, float s, G::Color
     } else if (id == B_TRAY) {
         G::PointF v[3] = {{cx - 4.5f * s, cy - 2 * s}, {cx, cy + 2.5f * s}, {cx + 4.5f * s, cy - 2 * s}};
         g.DrawLines(&pen, v, 3);
+    } else if (id == B_DOCKBAR) {
+        // The bar and three tiles from the DockBar mark, in the menu bar's ink.
+        G::GraphicsPath p;
+        roundRect(p, G::RectF(cx - 9 * s, cy - 7 * s, 18 * s, 2.5f * s), 1.25f * s);
+        roundRect(p, G::RectF(cx - 3.5f * s, cy, 7 * s, 7 * s), 2 * s);
+        for (int side : {-1, 1})
+            roundRect(p, G::RectF(cx + (side * 6.75f - 2.25f) * s, cy + 2.5f * s, 4.5f * s, 4.5f * s), 1.3f * s);
+        g.FillPath(&b, &p);
     } else if (id == B_CONTROL) {
         for (int i = 0; i < 2; i++) {
             float y = cy + (i ? 1.2f : -6.6f) * s;
@@ -174,6 +182,7 @@ static void render(Bar& b) {
     if (show & BAR_NET) put(B_NET, 36 * s);
     if (S.sound && show & BAR_SOUND) put(B_SOUND, 38 * s);
     if (S.battery && show & BAR_BATTERY) put(B_BATTERY, (!(show & BAR_PERCENT) ? 38 : S.percent == 100 ? 74 : 66) * s);
+    put(B_DOCKBAR, 32 * s);
     for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
     if (hasTrayIcons()) put(B_TRAY, 28 * s);
     for (int i = B_LOGO; i <= (show & BAR_MENUS ? B_HELP : B_APP); i++) {
@@ -241,7 +250,18 @@ static vector<MenuItem> menuFor(int id) {
     bool terminal = has && (id == B_FILE || id == B_EDIT) && isTerminal(t);
     bool doc = has && !terminal;
     const WORD C = VK_CONTROL, A = VK_MENU, SH = VK_SHIFT;
+    auto off = [] {
+        MenuItem m = act(L"Turn Off DockBar", turnOff);
+        if (gHotkey) m.key = L"Ctrl+Alt+F12";
+        return m;
+    };
     switch (id) {
+    case B_DOCKBAR:
+        v.push_back(act(L"DockBar Settings\u2026", showSettings));
+        v.push_back(act(L"Add Separator", dockAddSeparator));
+        v.push_back(menuSep());
+        v.push_back(off());
+        break;
     case B_LOGO:
         v.push_back(act(L"About This PC", [] { openUri(L"ms-settings:about"); }));
         v.push_back(menuSep());
@@ -254,7 +274,7 @@ static vector<MenuItem> menuFor(int id) {
         v.push_back(menuSep());
         v.push_back(act(L"Start with Windows", [] { setStartWithWindows(!startsWithWindows()); }, true, startsWithWindows()));
         { MenuItem m = act(L"Mac Keyboard Shortcuts", toggleMacKeys, true, macKeysOn()); m.key = L"Alt = Command"; v.push_back(m); }
-        { MenuItem m = act(L"Turn Off DockBar", turnOff); if (gHotkey) m.key = L"Ctrl+Alt+F12"; v.push_back(m); }
+        v.push_back(off());
         v.push_back(menuSep());
         v.push_back(act(L"Sleep", [] { power(0, nullptr); }));
         v.push_back(act(L"Restart\u2026", [] { power(EWX_REBOOT, L"Restart this PC now?"); }));
@@ -358,7 +378,7 @@ template <class F> static bool withVolume(F f) {
 }
 
 // ---------- Window ----------
-static bool hasMenu(int id) { return (id >= B_LOGO && id <= B_HELP) || id == B_TRAY; }
+static bool hasMenu(int id) { return id >= B_LOGO && id <= B_DOCKBAR; }
 static void openFor(Bar& b, int id) {
     G::RectF r = b.at[id];
     POINT a{b.mr.left + (LONG)r.X, b.mr.top + b.h + (LONG)(1 * b.s)};
@@ -414,7 +434,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_RBUTTONUP: {
         int i = hit(l);
         closeSpotlight();
-        if (i == B_SOUND) openUri(L"ms-settings:sound");
+        if (i == B_DOCKBAR) openFor(*b, i);
+        else if (i == B_SOUND) openUri(L"ms-settings:sound");
         else if (i == B_NET) openUri(L"ms-settings:network");
         else if (i == B_BATTERY) openUri(L"ms-settings:powersleep");
         else if (i == B_SEARCH) sendKeys({VK_LWIN, 'S'});

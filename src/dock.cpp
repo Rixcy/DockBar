@@ -683,6 +683,9 @@ static void contextMenu(const ItemPtr& i) {
     if (!i || i->line()) {
         v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (i && i->kind == K_SEP) v.push_back(mi(L"Remove Separator", [i] { i->dying = true; persist(); dockInvalidate(); }));
+        v.push_back(menuSep());
+        v.push_back(mi(L"DockBar Settings\u2026", showSettings));
+        v.push_back(mi(L"Turn Off DockBar", turnOff));
     } else if (i->kind == K_TRASH) {
         v.push_back(mi(L"Open", [] { openUri(L"shell:RecycleBinFolder"); }));
         v.push_back(menuSep());
@@ -700,16 +703,11 @@ static void contextMenu(const ItemPtr& i) {
         v.push_back(mi(i->wins.empty() || i->launchpad() ? L"Open" : L"Open New Window", [i] { openNew(i); }));
         v.push_back(mi(L"Keep in Dock", [i] { setPinned(i, !i->pinned); }, i->pinned));
         v.push_back(mi(L"Change Icon\u2026", [i] { pickIcon(i->pin.key()); }));
-        v.push_back(menuSep());
-        v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (!i->wins.empty()) {
             v.push_back(menuSep());
             v.push_back(mi(L"Quit", [i] { for (HWND h : i->wins) PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0); }));
         }
     }
-    v.push_back(menuSep());
-    v.push_back(mi(L"DockBar Settings\u2026", showSettings));
-    if (!i || i->line()) v.push_back(mi(L"Turn Off DockBar", turnOff));
     G::PointF q = at(i ? i->x + i->w / 2 : D.mouse, iconBase() + maxSize() + 6 * D.s);
     POINT a{D.x + (LONG)q.X, D.y + (LONG)q.Y};
     D.menuFor = i ? i : std::make_shared<Item>();

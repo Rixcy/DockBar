@@ -9,7 +9,8 @@ std::atomic<bool> gOn;
 bool gHotkey;
 static HWND terminal;
 static int iconRequests;
-void openMenu(vector<MenuItem>, POINT, MenuPlace, std::function<void()>) {}
+static vector<MenuItem> opened;
+void openMenu(vector<MenuItem> items, POINT, MenuPlace, std::function<void()>) { opened = std::move(items); }
 void closeMenu() {}
 void updateMenu(vector<MenuItem>) {}
 bool hasTrayIcons() { return false; }
@@ -32,6 +33,7 @@ void closeSpotlight() {}
 void wake() {}
 bool startsWithWindows() { return false; }
 void setStartWithWindows(bool) {}
+void dockAddSeparator() {}
 void dockSetHidden(bool) {}
 void showSettings() {}
 vector<HWND> appWindows() { return {}; }
@@ -98,6 +100,18 @@ static void checkUpdates() {
 
     gP.barItems = 0;
     barsStatus(true);
+    Bar& b = *bars.back();
+    G::RectF mark = b.at[B_DOCKBAR];
+    Ink logo = ink(b.surf, mark.X, mark.GetRight());
+    check(logo.right > logo.left && mark.GetRight() == b.at[B_CLOCK].X,
+          "DockBar stays beside the clock with all optional items off and no tray icons", b.s, mark.GetRight(), b.at[B_CLOCK].X);
+    for (UINT message : {WM_LBUTTONDOWN, WM_RBUTTONUP}) {
+        opened.clear();
+        proc(b.hwnd, message, 0, MAKELPARAM((int)(mark.X + mark.Width / 2), b.h / 2));
+        int found = 0;
+        for (auto& m : opened) if (m.enabled && m.fn && (m.text == L"DockBar Settings\u2026" || m.text == L"Add Separator")) ++found;
+        check(found == 2, "either button opens the dock controls", b.s, (float)found, 2);
+    }
     bool hidden = bars.back()->at[B_SEARCH].Width == 0;
     gP.barItems = BAR_SEARCH;
     barsStatus(true);
