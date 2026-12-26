@@ -1,22 +1,8 @@
 // Checks the menu bar's handling of other programs' icons, without touching the real desktop: everything runs on a
 // private, invisible desktop with a stand-in for Explorer, and the registry is redirected to a throwaway key.
-#include "../src/common.h"
+#include "controller.h"
 #include <shlwapi.h>
 #include <cstdio>
-
-// ---------- What main.cpp normally provides ----------
-HINSTANCE gInst;
-HWND gCtl;
-std::atomic<bool> gOn;
-bool gHotkey = true;
-void wake() {}
-void turnOn() {}
-void turnOff() {}
-void quitApp() {}
-void rebuild() {}
-void toggleMacKeys() {}
-bool startsWithWindows() { return true; }
-void setStartWithWindows(bool) {}
 
 static const wchar_t* DESK = L"DockBarTest";
 static const wchar_t* HIVE = L"Software\\DockBarTest";

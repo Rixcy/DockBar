@@ -44,6 +44,10 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drag the divider** to resize the dock, or the empty glass at either end to move it to another side of the screen.
 - **Right-click the divider** to lock the dock, move it or hide it automatically.
 
+The dock shows the badge an app sends to its Windows taskbar button, such as Discord's unread count. If DockBar can't
+read the badge image, it shows a red dot. Apps that were already open may send their badge only when the count changes
+or you restart the app.
+
 Launchpad opens the Start menu. Drop files on the Recycle Bin to delete them.
 
 ## The menu bar
