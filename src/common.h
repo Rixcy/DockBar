@@ -128,7 +128,10 @@ Backdrop makeBackdrop(HMONITOR m);
 wstring wallpaperSignature();
 
 // ---------- icons.cpp ----------
-struct IconSet { vector<DWORD> mip[3]; };    // 256, 128, 64 px, premultiplied
+struct IconSet {
+    static constexpr int levels = 4;
+    vector<DWORD> mip[levels]; // 256, 128, 64, 32 px, premultiplied. Badges start at 128.
+};
 struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0, style = -1, gen = 0; }; // style -1: the chosen one
 struct IconResult { wstring key; int style, gen; std::shared_ptr<IconSet> icon; };
 enum class PickKind { Icon, Cursor };
@@ -143,7 +146,6 @@ void setCustomIcon(const wstring& key, const wstring& value);
 void pickIcon(const wstring& key);           // asks for a picture without blocking the dock
 wstring dataDir();
 void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1, bool pressed = false);
-void squircle(G::GraphicsPath& p, G::RectF r);
 vector<DWORD> pixels(G::Bitmap* b);
 struct SmallIcon {
     std::shared_ptr<G::Bitmap> bmp;

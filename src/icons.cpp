@@ -10,7 +10,7 @@
 #include <thread>
 
 static const int N = 256;                    // master icon size
-static const float TILE0 = 23, TILEW = 210;  // the tile inside the master, as in Apple's icon grid
+static const float TILEW = 196, TILE0 = (N - TILEW) / 2; // leave space between neighbouring tiles
 typedef std::unique_ptr<G::Bitmap> Bmp;
 
 static Bmp newBmp(int n) { return Bmp(new G::Bitmap(n, n, PixelFormat32bppPARGB)); }
@@ -43,72 +43,75 @@ static Bmp fromPixels(const vector<DWORD>& v, int w, int h) {
     return b;
 }
 
-void squircle(G::GraphicsPath& p, G::RectF r) {
-    G::PointF pt[128];
-    float a = r.Width / 2, b = r.Height / 2, cx = r.X + a, cy = r.Y + b;
-    for (int i = 0; i < 128; i++) {
-        float t = i * 2 * (float)M_PI / 128, c = std::cos(t), s = std::sin(t);
-        pt[i] = G::PointF(cx + a * std::copysign(std::pow(std::fabs(c), .4f), c), cy + b * std::copysign(std::pow(std::fabs(s), .4f), s));
-    }
-    p.AddPolygon(pt, 128);
-}
 static G::RectF tileRect() { return G::RectF(TILE0, TILE0, TILEW, TILEW); }
+static float unit(float x) { return std::clamp(x, 0.f, 1.f); }
 
-static void drawShadow(G::Graphics& g, const std::function<void(G::GraphicsPath&)>& shape, int alpha) {
-    Bmp s = newBmp(N);
-    {
-        auto sg = gfx(s.get());
-        G::GraphicsPath p;
-        shape(p);
-        G::Matrix m;
-        m.Translate(0, 4);
-        p.Transform(&m);
-        G::SolidBrush b(G::Color(alpha, 0, 0, 0));
-        sg->FillPath(&b, &p);
-    }
-    vector<DWORD> v = pixels(s.get());
-    boxBlur(v, N, N, 4);
-    Bmp blurred = fromPixels(v, N, N);
-    g.DrawImage(blurred.get(), G::Rect(0, 0, N, N), 0, 0, N, N, G::UnitPixel);
-}
-
-static IconPtr finish(Bmp master) {
-    IconPtr s(new IconSet);
-    Bmp cur = std::move(master);
-    s->mip[0] = pixels(cur.get());
-    for (int i = 1; i < 3; i++) {
+// Average premultiplied samples before the hover renderer interpolates between them.
+// GDI+ can otherwise drop entire rows of fine details when halving a bitmap.
+static IconPtr finish(vector<DWORD> master, int first = 0) {
+    auto icon = std::make_shared<IconSet>();
+    icon->mip[first] = std::move(master);
+    for (int i = first + 1; i < IconSet::levels; i++) {
         int n = N >> i;
-        Bmp half = newBmp(n);
-        { auto g = gfx(half.get()); g->DrawImage(cur.get(), G::Rect(0, 0, n, n), 0, 0, n * 2, n * 2, G::UnitPixel); }
-        s->mip[i] = pixels(half.get());
-        cur = std::move(half);
+        const auto& src = icon->mip[i - 1];
+        auto& level = icon->mip[i];
+        level.resize(n * n);
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
+            const DWORD* p = &src[y * 4 * n + x * 2];
+            DWORD result = 0;
+            for (int c = 0; c < 32; c += 8) {
+                auto channel = [=](int j) { return p[j] >> c & 255; };
+                DWORD sum = channel(0) + channel(1) + channel(2 * n) + channel(2 * n + 1);
+                result |= (sum + 2) / 4 << c;
+            }
+            level[y * n + x] = result;
+        }
     }
-    return s;
+    return icon;
 }
 
+// The corners ease into straight sides. Bake the coverage, reflected light and
+// shadow once so the picture, its edge and the shadow share the same silhouette.
+struct TileMask {
+    struct Sample { float cover, light; };
+    vector<Sample> samples;
+    vector<DWORD> shadow;
+
+    TileMask() : samples(N * N), shadow(N * N) {
+        const float half = TILEW / 2, radius = half * .62f;
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            float dx = x + .5f - N / 2, dy = y + .5f - N / 2;
+            float u = max(0.f, std::abs(dx) - half + radius), v = max(0.f, std::abs(dy) - half + radius);
+            float depth = radius - std::pow(std::pow(u, 2.5f) + std::pow(v, 2.5f), .4f);
+            float cover = unit(depth + .5f);
+            float sheen = .17f + .34f * unit(.15f - (dy + dx * .45f) / half);
+            samples[y * N + x] = {cover, sheen * unit((3.3f - depth) / 2.f)};
+            if (y + 5 < N) shadow[(y + 5) * N + x] = (DWORD)(92 * cover) << 24;
+        }
+        boxBlur(shadow, N, N, 6);
+    }
+};
+static DWORD litPixel(DWORD p, float light, float cover, DWORD shadow) {
+    float a = (p >> 24) * cover;
+    DWORD result = (DWORD)(a + (shadow >> 24) * (1 - a / 255) + .5f) << 24;
+    for (int c = 0; c < 24; c += 8) {
+        float value = (p >> c & 255) * cover;
+        result |= (DWORD)(value + (a - value) * light + .5f) << c;
+    }
+    return result;
+}
+static IconPtr finishTile(const vector<DWORD>& art) {
+    static const TileMask mask;
+    auto out = mask.shadow;
+    for (size_t i = 0; i < out.size(); i++) {
+        auto [cover, light] = mask.samples[i];
+        if (cover) out[i] = litPixel(art[i], light, cover, out[i]);
+    }
+    return finish(std::move(out));
+}
 static void fillTile(G::Graphics& g, G::Color top, G::Color bottom) {
-    G::GraphicsPath p;
-    squircle(p, tileRect());
     G::LinearGradientBrush b(G::PointF(0, TILE0 - 1), G::PointF(0, TILE0 + TILEW + 1), top, bottom);
-    g.FillPath(&b, &p);
-}
-// A faint bevel instead of an outline: light along the top, shade along the bottom.
-static void edgeTile(G::Graphics& g, bool pale) {
-    G::GraphicsPath p;
-    G::RectF r = tileRect();
-    r.Inflate(-.75f, -.75f);
-    squircle(p, r);
-    G::LinearGradientBrush b(G::PointF(0, TILE0 - 1), G::PointF(0, TILE0 + TILEW + 1), pale ? G::Color(14, 0, 0, 0) : G::Color(74, 255, 255, 255),
-                             pale ? G::Color(40, 0, 0, 0) : G::Color(26, 0, 0, 0));
-    G::Pen pen(&b, 1.5f);
-    g.DrawPath(&pen, &p);
-}
-static void tileShadow(G::Graphics& g) { drawShadow(g, [](G::GraphicsPath& p) { squircle(p, tileRect()); }, 105); }
-static void fillWith(G::Graphics& g, G::Bitmap* art) { // art is a full N x N picture; keep only the tile shape
-    G::TextureBrush tb(art, G::WrapModeClamp);
-    G::GraphicsPath p;
-    squircle(p, tileRect());
-    g.FillPath(&tb, &p);
+    g.FillRectangle(&b, tileRect());
 }
 
 struct Box { int x0, y0, x1, y1; int w() const { return x1 - x0 + 1; } int h() const { return y1 - y0 + 1; } };
@@ -193,6 +196,79 @@ static void extendRim(vector<DWORD>& a, const Rim& rim) {
         }
 }
 
+static IconPtr pictureTile(G::Bitmap* src, const Box& b) {
+    Bmp art = newBmp(N);
+    G::RectF d = tileRect();
+    d.Inflate(1.5f, 1.5f);
+    { auto g = gfx(art.get()); drawPart(*g, src, d, b); }
+    return finishTile(pixels(art.get()));
+}
+// Separate white ink from a flat colour without treating coloured artwork as a mask.
+static bool whiteMask(vector<DWORD>& pixels, const float base[3]) {
+    float low = min(base[0], min(base[1], base[2]));
+    if (low > 160) return false;
+    for (DWORD& p : pixels) {
+        if ((p >> 24) < 250) { p = 0; continue; } // skip the translucent disc edge
+        float value = (float)min(p & 255, min(p >> 8 & 255, p >> 16 & 255));
+        float ink = unit((value - low) / (255 - low));
+        for (int c = 0; c < 3; c++) {
+            float expected = base[c] + (255 - base[c]) * ink;
+            if (std::abs((p >> (8 * c) & 255) - expected) > 16) return false;
+        }
+        p = (DWORD)(ink * 255 + .5f) << 24;
+    }
+    return true;
+}
+static float sampleInk(const vector<DWORD>& mask, int w, int h, float x, float y) {
+    int ix = (int)std::floor(x), iy = (int)std::floor(y);
+    auto at = [&](int u, int v) { return u >= 0 && v >= 0 && u < w && v < h ? (mask[v * w + u] >> 24) / 255.f : 0.f; };
+    auto row = [&](int j) { return at(ix, j) * (1 - (x - ix)) + at(ix + 1, j) * (x - ix); };
+    return row(iy) * (1 - (y - iy)) + row(iy + 1) * (y - iy);
+}
+
+// Only lift a centred, flat white logo. Leave existing gradients and illustrations intact.
+static void lightLogo(vector<DWORD>& art, const Rim& rim) {
+    const float* base = rim.c[0];
+    for (auto& ray : rim.c) for (int c = 0; c < 3; c++)
+        if (std::abs(ray[c] - base[c]) > 5) return;
+
+    auto mask = art;
+    Box b;
+    if (!whiteMask(mask, base) || !bounds(mask, N, N, 100, b)) return;
+    int extent = max(b.w(), b.h());
+    if (extent < TILEW * .45f || extent > TILEW * .88f ||
+        std::abs(b.x0 + b.x1 + 1 - N) > 12 || std::abs(b.y0 + b.y1 + 1 - N) > 12) return;
+
+    if (std::count_if(mask.begin(), mask.end(), [](DWORD p) { return (p >> 24) > 230; }) < 100) return;
+    float scale = std::clamp(TILEW * .74f / extent, 1.f, 1.16f);
+    if (scale > 1) {
+        auto source = [scale](int i) { return (i + .5f - N / 2) / scale + N / 2 - .5f; };
+        auto original = mask;
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            float ink = sampleInk(original, N, N, source(x), source(y));
+            mask[y * N + x] = (DWORD)(ink * 255 + .5f) << 24;
+        }
+    }
+    auto shadow = mask;
+    boxBlur(shadow, N, N, 4);
+    for (int y = (int)TILE0; y < TILE0 + TILEW; y++) for (int x = (int)TILE0; x < TILE0 + TILEW; x++) {
+        int i = y * N + x;
+        float t = (y + .5f - TILE0) / TILEW;
+        float ink = (mask[i] >> 24) / 255.f;
+        float shade = (shadow[i - 4 * N] >> 24) / 255.f;
+        float edge = unit(ink - (mask[i - 2 * N] >> 24) / 255.f);
+        float tint = unit((y + .5f - N / 2) / (b.h() * scale) + .5f);
+        DWORD p = 0xff000000;
+        for (int c = 0; c < 3; c++) {
+            float tile = base[c] + (255 - base[c]) * .15f * (1 - t);
+            tile *= (1 - .05f * t) * (1 - .18f * shade);
+            float logo = 255 - min(180.f, 255 - base[c]) * .38f * tint * tint * (1 - edge);
+            p |= (DWORD)(tile * (1 - ink) + logo * ink + .5f) << (8 * c);
+        }
+        art[i] = p;
+    }
+}
+
 static IconPtr makeTile(G::Bitmap* src, bool dark) {
     int w = src->GetWidth(), h = src->GetHeight();
     vector<DWORD> v = pixels(src);
@@ -207,7 +283,7 @@ static IconPtr makeTile(G::Bitmap* src, bool dark) {
         for (int x = b.x0; x <= b.x1; x++) {
             DWORD p = v[(size_t)y * w + x];
             float nx = std::fabs((x - b.x0 + .5f) / bw * 2 - 1), ny = std::fabs((y - b.y0 + .5f) / bh * 2 - 1);
-            if (std::pow(nx, 5.f) + std::pow(ny, 5.f) <= .96f) { inside++; covered += (p >> 24) > 215; }
+            if (std::pow(nx, 4.f) + std::pow(ny, 4.f) <= .96f) { inside++; covered += (p >> 24) > 215; }
             int a = p >> 24;
             if (a > 128) { solid++; lum += (.114 * (p & 255) + .587 * (p >> 8 & 255) + .299 * (p >> 16 & 255)) / a; }
         }
@@ -215,54 +291,44 @@ static IconPtr makeTile(G::Bitmap* src, bool dark) {
     double light = solid ? lum / solid : 0;
 
     Bmp art = newBmp(N);
-    { auto g = gfx(art.get()); drawPart(*g, src, tileRect(), b); }
-    Rim rim;
-    bool flush = false, paleRim = false;
     if (square) {
+        { auto g = gfx(art.get()); drawPart(*g, src, tileRect(), b); }
         vector<DWORD> a = pixels(art.get());
-        flush = smoothRim(a, rim);
-        paleRim = flush && min(rim.c[0][0], min(rim.c[0][1], rim.c[0][2])) > 185;
-        if (paleRim && dark) flush = false;       // the Dark style puts it on a dark tile instead
-        if (flush) { extendRim(a, rim); art = fromPixels(a, N, N); }
-    }
-    Bmp out = newBmp(N);
-    {
-        auto g = gfx(out.get());
-        tileShadow(*g);
-        bool pale = false;
-        if (flush) {
-            fillWith(*g, art.get());
-            pale = paleRim;
-        } else if (full && !paleRim) {
-            { auto ag = gfx(art.get()); G::RectF d = tileRect(); d.Inflate(1.5f, 1.5f); drawPart(*ag, src, d, b); }
-            fillWith(*g, art.get());
-        } else {
-            // A free-standing shape gets a tile behind it that it stands out from.
-            bool night = dark ? light > .22 : light > .9;
-            if (night) fillTile(*g, G::Color(255, 74, 76, 84), G::Color(255, 30, 31, 35));
-            else fillTile(*g, G::Color(255, 255, 255, 255), G::Color(255, 236, 237, 241));
-            pale = !night;
-            float k = TILEW * .78f / side, dw = bw * k, dh = bh * k;
-            drawPart(*g, src, G::RectF(N / 2.f - dw / 2, N / 2.f - dh / 2, dw, dh), b);
+        Rim rim;
+        bool flush = smoothRim(a, rim);
+        bool pale = flush && min(rim.c[0][0], min(rim.c[0][1], rim.c[0][2])) > 185;
+        if (flush && !(dark && pale)) {
+            extendRim(a, rim);
+            lightLogo(a, rim);
+            return finishTile(a);
         }
-        edgeTile(*g, pale);
+        if (full && !pale) return pictureTile(src, b);
     }
-    return finish(std::move(out));
+    // A free-standing shape gets a contrasting tile behind it.
+    {
+        auto g = gfx(art.get());
+        bool night = dark ? light > .22 : light > .9;
+        if (night) fillTile(*g, G::Color(255, 74, 76, 84), G::Color(255, 30, 31, 35));
+        else fillTile(*g, G::Color(255, 255, 255, 255), G::Color(255, 236, 237, 241));
+        float k = TILEW * .8f / side, dw = bw * k, dh = bh * k;
+        drawPart(*g, src, G::RectF(N / 2.f - dw / 2, N / 2.f - dh / 2, dw, dh), b);
+    }
+    return finishTile(pixels(art.get()));
 }
 
-// The icon exactly as given, sized so that its solid part matches the other tiles.
+// Keep the original sizing for unframed Windows icons and transparent custom pictures.
 static IconPtr makePlain(G::Bitmap* src) {
     int w = src->GetWidth(), h = src->GetHeight();
     vector<DWORD> v = pixels(src);
     Box b;
     if (!bounds(v, w, h, 128, b) && !bounds(v, w, h, 16, b)) return nullptr;
-    float k = TILEW / max(b.w(), b.h());
+    float k = 210.f / max(b.w(), b.h());
     Bmp out = newBmp(N);
     {
         auto g = gfx(out.get());
         drawPart(*g, src, G::RectF(N / 2.f - (b.x0 + b.w() / 2.f) * k, N / 2.f - (b.y0 + b.h() / 2.f) * k, w * k, h * k), {0, 0, w - 1, h - 1});
     }
-    return finish(std::move(out));
+    return finish(pixels(out.get()));
 }
 // A picture the user picked: a full square is cut to the Mac shape, anything else keeps its own.
 static IconPtr makeCustom(G::Bitmap* src) {
@@ -271,11 +337,8 @@ static IconPtr makeCustom(G::Bitmap* src) {
     size_t solid = 0;
     for (DWORD p : v) solid += p >> 24 > 250;
     if (solid < v.size() * .995) return makePlain(src);
-    int n = min(w, h);
-    Bmp art = newBmp(N), out = newBmp(N);
-    { auto g = gfx(art.get()); G::RectF d = tileRect(); d.Inflate(1.5f, 1.5f); drawPart(*g, src, d, {(w - n) / 2, (h - n) / 2, (w - n) / 2 + n - 1, (h - n) / 2 + n - 1}); }
-    { auto g = gfx(out.get()); tileShadow(*g); fillWith(*g, art.get()); edgeTile(*g, false); }
-    return finish(std::move(out));
+    int n = min(w, h), x = (w - n) / 2, y = (h - n) / 2;
+    return pictureTile(src, {x, y, x + n - 1, y + n - 1});
 }
 static IconPtr toMono(const IconPtr& i) {
     if (!i) return i;
@@ -305,17 +368,14 @@ static Bmp resourceImage(int id) {
     return out;
 }
 static IconPtr artTile(int id) {
-    Bmp src = resourceImage(id), art = newBmp(N), out = newBmp(N);
-    if (!src) return nullptr;
-    { auto g = gfx(art.get()); drawPart(*g, src.get(), tileRect(), {0, 0, N - 1, N - 1}); }
-    { auto g = gfx(out.get()); tileShadow(*g); fillWith(*g, art.get()); edgeTile(*g, false); }
-    return finish(std::move(out));
+    Bmp src = resourceImage(id);
+    return src ? pictureTile(src.get(), {0, 0, N - 1, N - 1}) : nullptr;
 }
 static IconPtr binIcon(bool full) {
     Bmp src = resourceImage(full ? 216 : 215), out = newBmp(N);
     if (!src) return nullptr;
     { auto g = gfx(out.get()); drawPart(*g, src.get(), G::RectF(14, 13, 228, 228), {0, 0, N - 1, N - 1}); }
-    return finish(std::move(out));
+    return finish(pixels(out.get()));
 }
 // Windows' own apps, by program name or by part of their Store id.
 static int artFor(const IconReq& r) {
@@ -341,16 +401,14 @@ static IconPtr genericIcon() {
     static IconPtr ic = [] {
         Bmp b = newBmp(N);
         auto g = gfx(b.get());
-        tileShadow(*g);
         fillTile(*g, G::Color(255, 250, 250, 252), G::Color(255, 222, 224, 230));
         G::Pen pen(G::Color(255, 150, 156, 168), 9);
         G::GraphicsPath p;
         roundRect(p, G::RectF(76, 84, 104, 88), 14);
         g->DrawPath(&pen, &p);
         g->DrawLine(&pen, 78, 110, 178, 110);
-        edgeTile(*g, true);
         g.reset();
-        return finish(std::move(b));
+        return finishTile(pixels(b.get()));
     }();
     return ic;
 }
@@ -634,7 +692,9 @@ void pickFile(PickKind kind, const wstring& key) {
 void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float alpha, bool pressed) {
     if (!ic || size < 1 || !s.bits) return;
     GdiFlush();
-    int lvl = size <= 64 ? 2 : size <= 128 ? 1 : 0, n = N >> lvl;
+    int lvl = 0;
+    while (lvl + 1 < IconSet::levels && (ic->mip[lvl].empty() || size <= (N >> (lvl + 1)))) lvl++;
+    int n = N >> lvl;
     const DWORD* src = ic->mip[lvl].data();
     int x0 = max(0, (int)std::floor(x)), x1 = min(s.w, (int)std::ceil(x + size));
     int y0 = max(0, (int)std::floor(y)), y1 = min(s.h, (int)std::ceil(y + size));
