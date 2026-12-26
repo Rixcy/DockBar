@@ -1,52 +1,94 @@
-# DockBar
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-white.svg">
+    <img src="docs/img/logo.svg" alt="DockBar" width="320">
+  </picture>
+</p>
+<p align="center">A Mac-style dock and menu bar for Windows 11.<br>Free and open source, with one shortcut to get your taskbar back.</p>
+<p align="center"><a href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe"><b>Download DockBar.exe</b></a> &nbsp;·&nbsp; <a href="https://rixcy.github.io/DockBar/">Try it in your browser</a></p>
 
-A Mac-style dock and menu bar for Windows 11. You can also switch to a Mac-style arrow while DockBar is on.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/desktop-night.webp">
+  <img src="docs/img/desktop-day.webp" alt="A Windows desktop with DockBar's menu bar across the top and its dock along the bottom, with the Music icon enlarged under the pointer">
+</picture>
 
 ## Install
-1. Unzip, then double-click `DockBar.exe` and choose OK.
-2. If Windows shows "Windows protected your PC", choose **More info > Run anyway**. The warning appears because the
-   program has no paid signing certificate. If Smart App Control is on, Windows may block it with no such option.
 
-No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\DockBar` and starts with Windows.
+1. Download [DockBar.exe](https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe) and open it.
+2. Windows will say "Windows protected your PC", because DockBar has no paid signing certificate. If you're happy to
+   trust it, choose **More info**, then **Run anyway**.
+3. Choose **OK**. Your dock and menu bar appear, with the Settings window open. From then on, DockBar starts with Windows.
 
-## Turn it off (the normal taskbar comes back)
-Any one of these:
-- Press **Ctrl+Alt+F12**. Press it again to turn DockBar back on.
-- Apple menu > **Turn Off DockBar**.
-- Start menu > **Turn off DockBar**.
+DockBar doesn't need admin rights, and it never goes online. It installs to `%LOCALAPPDATA%\Programs\DockBar`. If Smart
+App Control is on, Windows may block DockBar without offering a way round it.
 
-It stays off after a restart until you turn it on again (click its icon by the clock).
-If DockBar crashes or is closed in Task Manager, a small helper restores the taskbar and cursor.
-To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
+## Get your taskbar back
 
-## Using it
-- **Dock**: click to open, switch, or minimise. Drag to reorder. Drag up and out to remove. Right-click for windows,
-  Keep in Dock, Change Icon, Add Separator and Quit. Drop a program or shortcut on it to pin it. Drag the thin divider to
-  resize the dock, or the empty glass at either end to move it to another edge or screen. Right-click the divider to
-  lock the dock or change its position, magnification and auto-hide.
-- **Settings**: right-click the dock and choose **DockBar Settings**, or open DockBar again. Change the dock, themes and
-  transparency, what the menu bar shows, and any app's icon.
-- **Cursor**: right-click the thin dock divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**.
-  This changes the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
-  Choose **Windows Cursor** (the default) to switch back. Turning DockBar off restores your Windows scheme
-  and remembers your choice for next time.
-- **First run** copies the apps pinned to your Windows taskbar.
-- **Menu bar**: File, Edit, View and Window send the usual Windows shortcuts (such as Ctrl+C) to the app in front, so an
-  item does nothing in an app that lacks that shortcut.
-- **Status icons** open Windows Quick Settings, Search, and Notifications. Quick Settings and Notifications appear just
-  below the menu bar. Scroll over the speaker to change the volume.
-- **Other apps' icons** (AutoHotkey, OneDrive and so on): click the small down arrow left of the status icons. Click,
-  double-click and right-click work as they do on the Windows taskbar. Click the pin at the end of a row to keep that icon
-  in the menu bar, and click it again to take it out. Pin as many as you like; each AutoHotkey script has its own pin.
-  Icons you already keep on the Windows taskbar start out pinned.
-- **An icon is missing?** Restart its app. A few apps, mostly ones run as administrator, only announce their icon when
-  they start. Apple menu > Show Windows Taskbar for 10 Seconds always shows them all.
-- With several monitors, each has a menu bar and the dock is on the main one. You can change both in Settings.
+Press <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>F12</kbd> to turn DockBar off, and again to turn it back on. **Turn Off DockBar**
+is also in the Apple menu, at the left end of the menu bar, and in the Start menu. While it's off, DockBar has an icon by
+the clock that turns it back on.
 
-## Mac keyboard shortcuts (optional, off by default)
-Apple menu > **Mac Keyboard Shortcuts** makes Alt work like the Command key while DockBar is on:
+DockBar stays how you left it after a restart. If it crashes, or you end it in Task Manager, a small helper puts the
+taskbar and your cursor back.
 
-| Press | Does |
+## The dock
+
+![Icons in the dock growing as the pointer passes over them](docs/img/dock.webp)
+
+The first time it runs, DockBar copies the apps you've pinned to the Windows taskbar.
+
+- **Click** an app to open it, switch to it or minimise it. A dot marks the apps that are open.
+- **Drag** an app along the dock to move it, or away from the dock to remove it.
+- **Drop** a program or shortcut on the dock to keep it there. Drop a file on an app to open it with that app.
+- **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…**, **Add Separator** and **Quit**.
+- **Drag the divider** to resize the dock, or the empty glass at either end to move it to another side of the screen.
+- **Right-click the divider** to lock the dock, move it or hide it automatically.
+
+Launchpad opens the Start menu. Drop files on the Recycle Bin to delete them.
+
+## The menu bar
+
+<img src="docs/img/menu.webp" alt="The Edit menu open in the menu bar, with Copy highlighted" width="600">
+
+The bold name is the app you're using. File, Edit, View and Window press its usual shortcuts for you, so **Copy** sends
+Ctrl+C. If an app doesn't have a shortcut, that item does nothing there.
+
+<img src="docs/img/tray.webp" alt="The list of other apps' icons open in the menu bar, with a pin at the end of each row" width="600">
+
+Other apps' icons, such as OneDrive and AutoHotkey, are behind the small arrow, and work as they do on the Windows
+taskbar. **Click a pin** to keep that icon in the menu bar. Icons you already keep on the Windows taskbar start out
+pinned, and each AutoHotkey script has its own pin.
+
+If an icon is missing, restart its app. A few apps, mostly ones run as administrator, only announce their icon when they
+start. **Show Windows Taskbar for 10 Seconds**, in the Apple menu, always shows them all.
+
+The clock opens notifications, and the icons beside it open search and Quick Settings. Quick Settings and notifications
+appear just below the menu bar. Scroll over the speaker to change the volume.
+
+With several monitors, each one gets a menu bar and you choose which one has the dock.
+
+## Settings
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/settings-night.webp">
+  <img src="docs/img/settings-day.webp" alt="DockBar's Settings window, showing eight themes, next to a dock on the left of the screen">
+</picture>
+
+Choose **DockBar Settings…** from the Apple menu, right-click the dock, or open DockBar again.
+
+| Page | What you can change |
+| --- | --- |
+| Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
+| Appearance | Eight themes, and how clear the dock and menu bar are |
+| Menu Bar | What it shows, and how it writes the time |
+| Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
+| General | Whether DockBar starts with Windows, and a reset |
+
+## Mac keyboard shortcuts
+
+These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt then works like the Command key:
+
+| Press | What it does |
 | --- | --- |
 | Alt+C, V, X, A, Z, S, F, W, T, N, O, P, L, R, B, I, U | The same shortcut with Ctrl. In a terminal, Alt+C and Alt+V copy and paste. |
 | Alt+Shift+Z, Alt+Shift+S, Alt+Shift+T | Redo, Save As, reopen a closed tab |
@@ -54,11 +96,42 @@ Apple menu > **Mac Keyboard Shortcuts** makes Alt work like the Command key whil
 | Alt+Left, Right, Up, Down | Start or end of the line, top or bottom of the document |
 | Alt+Backspace | Delete to the start of the line |
 
-Alt+Tab and every other Alt shortcut stay as they are. The shortcuts do not reach programs that run as administrator.
-If you share a keyboard through Deskflow, they pause while another computer has it.
+Alt+Tab and every other Alt shortcut stay as they are. The shortcuts don't reach programs that run as administrator. If
+you share a keyboard through Deskflow, they pause while another computer has it.
 
-## Building it yourself
-`./build.sh` with the free MinGW-w64 compiler, then `tests/menubar.sh` to check that the menu bar logo lines up with the
-words, `tests/tray.sh` to check other apps' icons on a private, invisible desktop, `tests/flyout.sh` to check that the
-Windows panels open below the menu bar, and `tests/run.sh` to check the keyboard shortcuts under Wine. The Inter typeface is
-included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.
+## Mac cursor
+
+Right-click the dock's divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**. This changes
+the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
+
+Choose **Windows Cursor** to switch back. Turning DockBar off brings your own cursor back too.
+
+## Uninstall
+
+Go to **Settings > Apps > Installed apps**, find DockBar and choose **Uninstall**. The taskbar comes straight back, and
+DockBar's settings are deleted.
+
+## Build it yourself
+
+On Ubuntu, or Ubuntu in WSL:
+
+```sh
+sudo apt install g++-mingw-w64-x86-64-posix
+./build.sh
+```
+
+That makes `DockBar.exe`. Run it with `--portable` to try it without installing.
+
+The scripts in `tests` check a build. Run them on Windows, except `tests/run.sh`, which checks the Mac keyboard shortcuts
+under Wine.
+
+The program is in `src`, the icon, wallpaper and fonts are in `assets`, and the website is in `docs`.
+
+## Licence
+
+DockBar is free to use, change and share under the [MIT licence](LICENSE). It includes the typeface
+[Inter](https://github.com/rsms/inter), and its website also uses [Anek](https://github.com/EkType/Anek). Both are under
+the SIL Open Font License.
+
+DockBar isn't made by or connected with Apple or Microsoft. Apple, Mac and the Apple logo are trademarks of Apple Inc.,
+and the MIT licence doesn't cover the logo. Windows is a trademark of Microsoft Corporation.
