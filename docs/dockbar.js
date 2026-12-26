@@ -228,6 +228,7 @@ addEventListener('scroll', backdrop, { passive: true })
 // ---------- On, off and theme ----------
 function toggle() {
 	const off = root.classList.toggle('off')
+	if (off) $('.spot-dialog').close()
 	$('.taskbar').inert = !off
 	$('.menubar').inert = $('.live').inert = off
 	$('#taskbar [data-toggle-dockbar]').textContent = off ? 'Turn it back on' : 'Turn it off on this page'
@@ -251,7 +252,7 @@ const MENUS = {
 		{ text: 'Automatically Hide the Dock', on: () => F.hide.checked, run: () => F.hide.click() }, null,
 		...['Left', 'Bottom', 'Right'].map((name, i) => ({ text: 'Position on ' + name, on: () => F.edge[i].checked, run: () => F.edge[i].click() })), null,
 		go('DockBar Settings…', '#settings'), { text: 'Turn Off DockBar', key: 'Ctrl+Alt+F12', run: toggle }],
-	Window: [go('Top', '#top'), go('The Dock', '#dock'), go('The Menu Bar', '#menu-bar'), go('Settings', '#settings'), go('Mac Habits', '#mac'), go('Getting the Taskbar Back', '#taskbar'), go('Installing', '#install'), go('Questions', '#questions')],
+	Window: [go('Top', '#top'), go('The Dock', '#dock'), go('The Menu Bar', '#menu-bar'), go('Spotlight', '#spotlight'), go('Settings', '#settings'), go('Mac Habits', '#mac'), go('Getting the Taskbar Back', '#taskbar'), go('Installing', '#install'), go('Questions', '#questions')],
 	Help: [go('Questions', '#questions'), go('Uninstalling', '#uninstall'), null, { text: 'Report a Problem…', href: REPO + '/issues' }],
 }
 const bar = $('.menubar nav')
@@ -336,6 +337,7 @@ function apply(sliding) {
 	$('.window').dataset.page = F.page.value
 	root.dataset.look = look
 	root.dataset.tone = look === 'auto' ? root.dataset.theme : look === 'light' || look === 'rose' ? 'light' : 'dark'
+	$('#spotlight figcaption a').href = `img/spotlight-${root.dataset.theme === 'dark' ? 'night' : 'day'}.webp`
 	tint = getComputedStyle(root).getPropertyValue('--tint').trim().split(' ').map(Number)
 	root.classList.toggle('no-bar', !F.bar.checked)
 	root.classList.toggle('no-dots', !F.dots.checked)

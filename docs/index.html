@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DockBar: a Mac-style dock and menu bar for Windows 11</title>
-<meta name="description" content="DockBar hides the Windows taskbar and gives you a Mac-style dock and menu bar. Free and open source, with one shortcut to switch back.">
+<meta name="description" content="Try DockBar’s Mac-style dock, menu bar and Spotlight search for Windows 11. Free and open source, with one shortcut to bring the taskbar back.">
 <link rel="canonical" href="https://dockbar.rickbooth.me/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="DockBar: a Mac-style dock and menu bar for Windows 11">
-<meta property="og:description" content="Free and open source, with one shortcut to switch back to the taskbar.">
+<meta property="og:description" content="Try the dock, menu bar and Spotlight search in your browser. Free and open source.">
 <meta property="og:url" content="https://dockbar.rickbooth.me/">
 <meta property="og:image" content="https://dockbar.rickbooth.me/img/social.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -33,12 +33,12 @@ page.classList.add('js')
 	<a class="name" href="#top"><svg class="mark" viewBox="0 0 16 11" aria-hidden="true"><path d="M1 0h14a1 1 0 0 1 0 2H1a1 1 0 0 1 0-2Z"/><rect y="7" width="4" height="4" rx="1.1"/><rect x="5" y="5" width="6" height="6" rx="1.6"/><rect x="12" y="7" width="4" height="4" rx="1.1"/></svg><b>DockBar</b></a>
 	<nav aria-label="Menu bar"></nav>
 	<a class="get" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download</a>
-	<div class="status" aria-hidden="true">
-		<svg class="net" viewBox="0 0 20 16"><path d="M3.300 5.600a9.500 9.500 0 0 1 13.400 0M5.900 8.300a5.800 5.800 0 0 1 8.200 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 13.500 7.200 10.700a4 4 0 0 1 5.600 0Z"/></svg>
-		<svg class="sound" viewBox="0 0 20 16"><path d="M2 6h2.500L8.500 2.500v11L4.500 10H2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M11.300 6a3 3 0 0 1 0 4M13.500 4a6 6 0 0 1 0 8M15.700 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>
-		<svg class="search" viewBox="0 0 20 16"><circle cx="9" cy="7" r="4.800" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="m12.600 10.600 3.400 3.400" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></svg>
-		<svg class="quick" viewBox="0 0 20 16"><rect x="3.100" y="1.600" width="13.800" height="5" rx="2.500" fill="none" stroke="currentColor" stroke-width="1.200"/><circle cx="5.700" cy="4.100" r="1.700"/><path fill-rule="evenodd" d="M5.300 9.400h9.400a2.800 2.800 0 0 1 0 5.600H5.300a2.800 2.800 0 0 1 0-5.600Zm9.100 1a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600Z"/></svg>
-		<time></time>
+	<div class="status">
+		<svg aria-hidden="true" class="net" viewBox="0 0 20 16"><path d="M3.300 5.600a9.500 9.500 0 0 1 13.400 0M5.900 8.300a5.800 5.800 0 0 1 8.200 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 13.500 7.200 10.700a4 4 0 0 1 5.600 0Z"/></svg>
+		<svg aria-hidden="true" class="sound" viewBox="0 0 20 16"><path d="M2 6h2.500L8.500 2.500v11L4.500 10H2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M11.300 6a3 3 0 0 1 0 4M13.500 4a6 6 0 0 1 0 8M15.700 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>
+		<button class="search" type="button" aria-label="Open Spotlight" aria-haspopup="dialog" title="Open Spotlight (Alt+Space)"><svg aria-hidden="true" viewBox="0 0 20 16"><g id="lens"><circle cx="9" cy="7" r="4.800" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="m12.600 10.600 3.400 3.400" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></g></svg></button>
+		<svg aria-hidden="true" class="quick" viewBox="0 0 20 16"><rect x="3.100" y="1.600" width="13.800" height="5" rx="2.500" fill="none" stroke="currentColor" stroke-width="1.200"/><circle cx="5.700" cy="4.100" r="1.700"/><path fill-rule="evenodd" d="M5.300 9.400h9.400a2.800 2.800 0 0 1 0 5.600H5.300a2.800 2.800 0 0 1 0-5.600Zm9.100 1a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600Z"/></svg>
+		<time aria-hidden="true"></time>
 	</div>
 </header>
 
@@ -46,8 +46,8 @@ page.classList.add('js')
 <section class="hero" id="top">
 	<div class="wrap">
 		<h1>A Mac-style dock and menu bar for Windows 11</h1>
-		<p class="lead">DockBar hides the Windows taskbar, then puts a dock along the bottom and a menu bar across the top. One shortcut switches back.</p>
-		<p class="actions"><a class="button" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download for Windows 11</a> <a href="https://github.com/rixcy/DockBar">Source on GitHub</a></p>
+		<p class="lead">DockBar hides the Windows taskbar and gives you a dock, a menu bar and Spotlight search. One shortcut brings the taskbar back.</p>
+		<p class="actions"><a class="button" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download for Windows 11</a> <a href="#spotlight"><svg aria-hidden="true" viewBox="0 0 20 16"><use href="#lens"/></svg>Spotlight preview</a> <a href="https://github.com/rixcy/DockBar">Source on GitHub</a></p>
 		<p class="fine">Free and open source. One small file, no admin rights needed.</p>
 	</div>
 </section>
@@ -160,6 +160,55 @@ page.classList.add('js')
 	</div>
 </section>
 
+<section class="wrap" id="spotlight">
+	<div class="intro">
+		<div>
+			<h2>Search with Spotlight</h2>
+			<p>Click the magnifying glass on the menu bar, or press <b>Alt+Space</b> with <a href="#mac">Mac Keyboard Shortcuts</a> on.</p>
+		</div>
+		<p>The <b>v2.0 download</b> finds apps, open windows, files, folders and settings. This preview adds four <a href="https://github.com/rixcy/DockBar#spotlight">unreleased features</a>: snippets, sums, web searches and window commands.</p>
+	</div>
+	<div class="spot-demo">
+		<figure class="sheet">
+			<div class="spot-desk">
+				<noscript><picture>
+					<source media="(prefers-color-scheme: dark)" srcset="img/spotlight-night.webp">
+					<img src="img/spotlight-day.webp" loading="lazy" width="2400" height="1500" alt="Spotlight above the dock, with shortcuts to files, snippets, the calculator, web search and commands.">
+				</picture></noscript>
+				<div class="spot" hidden>
+					<div class="finder">
+						<div class="spot-line">
+							<svg aria-hidden="true" viewBox="0 0 20 16"><use href="#lens"/></svg>
+							<input role="combobox" aria-label="Search Spotlight" aria-autocomplete="list" aria-controls="matches" aria-expanded="false" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" maxlength="256" enterkeyhint="go">
+							<button type="button" class="esc">esc</button>
+						</div>
+						<ul id="matches" role="listbox" aria-label="Spotlight results"></ul>
+						<div class="spot-info" role="status"></div>
+						<div class="spot-foot"></div>
+					</div>
+					<form class="snippet" hidden autocomplete="off" spellcheck="false" aria-label="Snippet editor">
+						<div class="spot-line">
+							<button type="button" class="esc" aria-label="Cancel editing">esc</button>
+							<input aria-label="Snippet name" placeholder="Snippet name" maxlength="80">
+						</div>
+						<textarea aria-label="Snippet text" placeholder="Type or paste code or text here" maxlength="32767"></textarea>
+						<div class="spot-foot"><span role="status"></span><button type="button">Delete</button><button type="submit">Save</button></div>
+					</form>
+				</div>
+			</div>
+			<figcaption class="live-only">This demo uses sample data. Type <b>install</b> to jump to the instructions. <a href="img/spotlight-day.webp">See the full desktop</a></figcaption>
+		</figure>
+		<div class="examples">
+			<h3>Try an example</h3>
+			<button disabled><code>pdf budget</code>Find Budget 2026.pdf by name and type.</button>
+			<button disabled><code>;log</code>Copy a saved snippet or edit it.</button>
+			<button disabled><code>15% of (80 + 20)</code>Change a number and watch the answer.</button>
+			<button disabled><code>? c++ string view</code>Preview a web search without sending it.</button>
+			<button disabled><code>minimize</code>Minimise everything except Notepad.</button>
+		</div>
+	</div>
+</section>
+
 <section class="wrap" id="settings">
 	<div class="intro">
 		<h2>Move it, resize it, <br>recolour it</h2>
@@ -267,7 +316,7 @@ page.classList.add('js')
 	<div class="pair">
 		<div>
 			<h3>Alt works like Command</h3>
-			<p>Turn on Mac keyboard shortcuts in Settings or the Apple menu. Try typing initials in Spotlight to find an app or switch to an open window.</p>
+			<p>Turn on Mac keyboard shortcuts in Settings or the Apple menu. Try typing initials in <a href="#spotlight">Spotlight</a> to find an app or switch to an open window.</p>
 			<table class="shortcuts">
 				<tr><th scope="row"><kbd>Alt</kbd><kbd>Space</kbd></th><td>Open or close Spotlight</td></tr>
 				<tr><th scope="row"><kbd>Alt</kbd><kbd>C</kbd></th><td>Copy, even in a terminal</td></tr>
@@ -333,6 +382,7 @@ page.classList.add('js')
 		<div><dt>Does it get in the way of games and films?</dt><dd>No. The dock and menu bar hide while an app fills the screen.</dd></div>
 		<div><dt>Does it work with more than one monitor?</dt><dd>Yes. Each monitor gets a menu bar, and you choose which one has the dock.</dd></div>
 		<div><dt>How do I check for updates?</dt><dd>In DockBar Settings → General, choose Check for Updates. If a newer version is available, you can open its GitHub release page to download it.</dd></div>
+		<div><dt>Does Spotlight read my documents?</dt><dd>No. It keeps a list of file and folder names in memory on your PC. It doesn’t read their contents or save a search history. The <a href="#spotlight">preview on this page</a> uses made-up names.</dd></div>
 		<div><dt>Does it collect anything about me?</dt><dd>DockBar has no analytics. It only contacts GitHub when you ask it to check for updates. The optional Mac shortcuts look for Alt combinations and don’t record what you type.</dd></div>
 		<div id="uninstall"><dt>How do I uninstall it?</dt><dd>Go to Settings &gt; Apps &gt; Installed apps, find DockBar and choose Uninstall. The taskbar comes straight back.</dd></div>
 	</dl>
@@ -373,6 +423,11 @@ page.classList.add('js')
 	<time aria-hidden="true"></time>
 </div>
 
+<dialog class="spot-dialog" aria-label="Spotlight preview" aria-describedby="preview-note">
+	<p id="preview-note"><b>Spotlight preview</b> · <a href="#spotlight">Try the examples</a><br>Snippets, sums, web search and commands aren’t in the v2.0 download. This demo uses sample data and keeps searches on this page.</p>
+</dialog>
+
 <script src="dockbar.js"></script>
+<script src="spotlight.js"></script>
 </body>
 </html>
