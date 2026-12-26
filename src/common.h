@@ -57,6 +57,7 @@ void initFonts();
 void drawText(G::Graphics& g, const wstring& s, FontKind k, float px, G::Color c, G::RectF r,
               G::StringAlignment ha = G::StringAlignmentNear);
 float textWidth(const wstring& s, FontKind k, float px);
+float capMiddle(FontKind k, float px, int h);  // where the middle of a capital lands when drawText fills a row h tall
 void roundRect(G::GraphicsPath& p, G::RectF r, float rad);
 void boxBlur(vector<DWORD>& px, int w, int h, int radius, int passes = 3);
 

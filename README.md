@@ -35,5 +35,6 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 - With several monitors, each has a menu bar; the dock is on the main one.
 
 ## Building it yourself
-`./build.sh` with the free MinGW-w64 compiler. The Inter typeface is included under the SIL Open Font License
-(`assets/Inter-LICENSE.txt`). DockBar makes no network connections.
+`./build.sh` with the free MinGW-w64 compiler, then `tests/menubar.sh` to check that the menu bar logo lines up with the
+words. The Inter typeface is included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no
+network connections.

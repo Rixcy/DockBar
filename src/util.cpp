@@ -99,6 +99,19 @@ float textWidth(const wstring& s, FontKind k, float px) {
     g.MeasureString(s.c_str(), (int)s.size(), f.get(), G::PointF(0, 0), &sf, &box);
     return std::ceil(box.Width) + 1;
 }
+float capMiddle(FontKind k, float px, int h) {
+    // GDI+ moves text to whole pixels, so font metrics can be over a pixel out. Draw an H, which is symmetrical, and find its middle.
+    Surface t;
+    t.ensure((int)std::ceil(px * 2), h);
+    if (!t.bits) return h / 2.f;
+    t.clear();
+    auto g = t.gfx();
+    drawText(*g, L"H", k, px, G::Color(255, 255, 255, 255), G::RectF(0, 0, (float)t.w, (float)h));
+    g.reset();
+    float sum = 0, at = 0;
+    for (int i = 0; i < t.w * h; i++) { float a = (float)(t.bits[i * 4 + 3]); sum += a; at += a * (i / t.w + .5f); }
+    return sum > 0 ? at / sum : h / 2.f;
+}
 void roundRect(G::GraphicsPath& p, G::RectF r, float rad) {
     float d = min(rad * 2, min(r.Width, r.Height));
     if (d <= 0.01f) { p.AddRectangle(r); return; }

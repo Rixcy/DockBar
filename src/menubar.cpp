@@ -38,25 +38,37 @@ static wstring sApp = L"Desktop";
 static bool sTerminal = false;
 
 // ---------- Drawing ----------
-static void logo(G::Graphics& g, float cx, float cy, float u, G::Color c) {
-    // A plain apple with a leaf. Deliberately not Apple's trademarked logo.
-    G::SolidBrush b(c);
+static void logo(G::Graphics& g, float cx, float cy, float h, G::Color c) {
+    // Apple's logo, h tall including the leaf. Outline from Simple Icons (CC0), on a 24-unit square.
+    // (cx, cy) is its visual middle: the thin leaf weighs little, so centring the whole outline would leave the apple looking low.
+    static const G::PointF body[] = {
+        {12.15f, 6.90f}, {11.20f, 6.90f}, {9.74f, 5.82f}, {8.19f, 5.86f}, {6.15f, 5.88f}, {4.28f, 7.04f}, {3.23f, 8.87f},
+        {1.11f, 12.54f}, {2.68f, 17.97f}, {4.75f, 20.96f}, {5.76f, 22.41f}, {6.96f, 24.05f}, {8.54f, 24.00f}, {10.06f, 23.93f},
+        {10.63f, 23.01f}, {12.48f, 23.01f}, {14.31f, 23.01f}, {14.83f, 24.00f}, {16.44f, 23.96f}, {18.07f, 23.93f},
+        {19.11f, 22.48f}, {20.11f, 21.01f}, {21.27f, 19.32f}, {21.75f, 17.69f}, {21.77f, 17.60f}, {21.74f, 17.58f},
+        {18.59f, 16.38f}, {18.55f, 12.74f}, {18.53f, 9.70f}, {21.04f, 8.25f}, {21.15f, 8.18f}, {19.72f, 6.09f}, {17.53f, 5.86f},
+        {16.76f, 5.81f}, {14.76f, 5.65f}, {13.09f, 6.90f}, {12.15f, 6.90f}};
+    static const G::PointF leaf[] = {
+        {15.53f, 3.83f}, {16.37f, 2.82f}, {16.93f, 1.40f}, {16.77f, 0.00f}, {15.57f, 0.05f}, {14.11f, 0.81f}, {13.24f, 1.82f},
+        {12.46f, 2.71f}, {11.79f, 4.16f}, {11.97f, 5.53f}, {13.31f, 5.64f}, {14.68f, 4.84f}, {15.53f, 3.83f}};
     G::GraphicsPath p;
-    auto P = [&](float x, float y) { return G::PointF(cx + x * u, cy + y * u); };
-    G::PointF q[] = {P(0, -.36f), P(.22f, -.52f), P(.72f, -.52f), P(.74f, .02f), P(.76f, .5f), P(.42f, 1), P(.18f, .94f),
-                     P(.06f, .9f), P(-.06f, .9f), P(-.18f, .94f), P(-.42f, 1), P(-.76f, .5f), P(-.74f, .02f), P(-.72f, -.52f), P(-.22f, -.52f), P(0, -.36f)};
-    p.AddBeziers(q, 16);
+    p.AddBeziers(body, ARRAYSIZE(body));
     p.CloseFigure();
+    p.StartFigure();
+    p.AddBeziers(leaf, ARRAYSIZE(leaf));
+    p.CloseFigure();
+    G::Matrix m;
+    m.Translate(cx, cy);
+    m.Scale(h / 24, h / 24);
+    m.Translate(-12, -14.12f);
+    p.Transform(&m);
+    G::SolidBrush b(c);
     g.FillPath(&b, &p);
-    G::GraphicsPath l;
-    G::PointF f[] = {P(.02f, -.5f), P(0, -.8f), P(.16f, -1), P(.42f, -1.04f), P(.44f, -.74f), P(.28f, -.52f), P(.02f, -.5f)};
-    l.AddBeziers(f, 7);
-    g.FillPath(&b, &l);
 }
 static G::Color fade(G::Color c, int a) { return G::Color((BYTE)a, c.GetR(), c.GetG(), c.GetB()); }
 
-static void icon(G::Graphics& g, int id, G::RectF r, float s, G::Color c) {
-    float cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2;
+static void icon(G::Graphics& g, int id, G::RectF r, float cy, float s, G::Color c) {
+    float cx = r.X + r.Width / 2;
     G::SolidBrush b(c), dim(fade(c, 80));
     G::Pen pen(c, 1.5f * s);
     pen.SetStartCap(G::LineCapRound); pen.SetEndCap(G::LineCapRound); pen.SetLineJoin(G::LineJoinRound);
@@ -137,6 +149,8 @@ static void render(Bar& b) {
     g->DrawImage(b.glass.get(), G::Rect(0, 0, (int)W, b.h), 0, 0, (int)W, b.h, G::UnitPixel);
     G::Color c = b.lightText ? G::Color(255, 255, 255, 255) : G::Color(255, 18, 18, 20);
 
+    float mid = capMiddle(F_TEXT, px, b.h); // icons line up with the words, not the bar's edges
+
     for (auto& r : b.at) r = G::RectF();
     wstring app = sApp.size() > 40 ? sApp.substr(0, 39) + L"\u2026" : sApp;
     const wstring label[] = {L"", app, L"File", L"Edit", L"View", L"Window", L"Help"};
@@ -165,10 +179,10 @@ static void render(Bar& b) {
             G::SolidBrush br(b.lightText ? G::Color(i == b.open ? 72 : 36, 255, 255, 255) : G::Color(i == b.open ? 40 : 20, 0, 0, 0));
             g->FillPath(&br, &p);
         }
-        if (i == B_LOGO) logo(*g, r.X + r.Width / 2, H / 2 + .5f * s, 7.6f * s, c);
+        if (i == B_LOGO) logo(*g, r.X + r.Width / 2, mid, 14.5f * s, c);
         else if (i <= B_HELP) drawText(*g, label[i], i == B_APP ? F_BOLD : F_TEXT, px, c, r, G::StringAlignmentCenter);
         else if (i == B_CLOCK) drawText(*g, S.clock, F_TEXT, px, c, r, G::StringAlignmentCenter);
-        else icon(*g, i, r, s, c);
+        else icon(*g, i, r, mid, s, c);
     }
     g.reset();
     b.surf.present(b.hwnd, b.mr.left, b.mr.top);
