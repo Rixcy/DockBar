@@ -57,7 +57,7 @@ static void layout(int edge, float scale) {
 static void setupDock(HWND app) {
     for (int art : {201, 207, 202}) {
         auto i = std::make_shared<Item>();
-        i->appear = 1;
+        i->appear = {1};
         i->pin.exe = std::to_wstring(art);
         if (art == 207) i->wins = {app};
         D.items.push_back(i);

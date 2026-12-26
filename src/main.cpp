@@ -414,9 +414,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
             sAwake = false;
             if (dockTick(dt)) sAwake = true;
             if (sAwake) {
-                DwmFlush(); // paces the animation to the screen's refresh rate
-                double left = .006 - (nowSec() - t);
-                if (left > 0) Sleep((DWORD)(left * 1000) + 1);
+                // Let the compositor pace high-refresh displays. Throttle only if no compositor is waiting.
+                if (FAILED(DwmFlush()) || nowSec() - t < .001) Sleep(8);
             }
         } else {
             WaitMessage();

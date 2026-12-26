@@ -140,7 +140,7 @@ wstring customIcon(const wstring& key);      // a picture's path, "@windows", or
 void setCustomIcon(const wstring& key, const wstring& value);
 void pickIcon(const wstring& key);           // asks for a picture without blocking the dock
 wstring dataDir();
-void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1);
+void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1, bool pressed = false);
 void squircle(G::GraphicsPath& p, G::RectF r);
 vector<DWORD> pixels(G::Bitmap* b);
 struct SmallIcon {
