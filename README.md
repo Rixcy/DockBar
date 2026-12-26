@@ -42,7 +42,7 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drop** a program or shortcut on the dock to keep it there. Drop a file on an app to open it with that app.
 - **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…**, **Add Separator** and **Quit**.
 - **Drag the divider** to resize the dock, or the empty glass at either end to move it to another side of the screen.
-- **Right-click the divider** to lock the dock, move it or hide it automatically.
+- **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
 The dock shows the badge an app sends to its Windows taskbar button, such as Discord's unread count. If DockBar can't
 read the badge image, it shows a red dot. Apps that were already open may send their badge only when the count changes
@@ -101,7 +101,7 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Page | What you can change |
 | --- | --- |
 | Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
-| Appearance | Eight themes, and how clear the dock and menu bar are |
+| Appearance | Eight themes, dock and menu bar transparency, and the Windows cursor |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
 | General | Whether DockBar starts with Windows, and a reset |
@@ -124,12 +124,11 @@ you share a keyboard through Deskflow, they pause while another computer has it.
 
 ## Custom cursors
 
-Right-click the dock's divider and select **Choose Cursor…**. Open a Windows cursor (`.cur`) or animated cursor
-(`.ani`) to use it immediately. DockBar keeps a local copy. Choose **Custom Cursor** to use it again after switching
-styles, or **Choose Cursor…** to replace it.
+With DockBar on, open **DockBar Settings… → Appearance → Cursor**. Choose **Mac Cursor**, **Large Mac Cursor** or
+**Extra Large Mac Cursor** to change the arrow across Windows. Text, link and resize pointers keep their usual shapes.
 
-Right-click the dock's divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**. This changes
-the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
+Select **Choose Cursor…** to use a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps a local copy.
+Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
 
 Choose **Windows Cursor** to switch back. Turning DockBar off brings your own cursor back too.
 

@@ -193,10 +193,13 @@ void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::functi
 void updateMenu(vector<MenuItem> items);     // new contents for the open menu
 void closeMenu();
 bool menuOpen();
+bool menuKeyDown(WPARAM key);
 void menuPoll();                             // closes the menu on outside click or Esc
 
 // ---------- cursor.cpp ----------
-void addCursorOptions(vector<MenuItem>& items);
+const wchar_t* cursorName();
+vector<MenuItem> cursorOptions();
+void resetCursor();
 void cursorStart();
 void importCursor(const wstring& path);
 bool cursorRestore();

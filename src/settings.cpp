@@ -23,6 +23,7 @@ static struct Win {
     vector<G::RectF> cards;                  // measured on the first of two layout passes
     wstring hot, press, focus;
     bool keys = false, dragging = false;     // keys: show the focus ring
+    bool menu = false;
     float scroll = 0, content = 0;           // logical pixels
     std::map<wstring, float> anim;           // switch positions
     bool animating = false;
@@ -30,6 +31,16 @@ static struct Win {
 
 static const float WIDTH = 820, HEIGHT = 620, SIDE = 196, TOP = 58, PADX = 26;
 static float viewH() { return W.surf.h / W.s; }
+
+static const Ctl* find(const wstring& id);
+static void settingsMenu(vector<MenuItem> items) {
+    const Ctl* ctl = find(W.focus);
+    if (!ctl) return;
+    POINT at{(LONG)(ctl->r.X * W.s), (LONG)((ctl->r.GetBottom() + 4) * W.s)};
+    ClientToScreen(W.hwnd, &at);
+    openMenu(std::move(items), at, MENU_BELOW, [] { W.menu = false; });
+    W.menu = menuOpen();
+}
 
 // ---------- Drawing helpers, all in logical pixels ----------
 struct Paint {
@@ -268,9 +279,7 @@ static void pageDock(Paint& p) {
                 m.fn = [n = d[i]] { gP.display = n; dockLayout(); apply(); };
                 v.push_back(m);
             }
-            POINT a;
-            GetCursorPos(&a);
-            openMenu(v, a, MENU_BELOW);
+            settingsMenu(std::move(v));
         }, true);
     }
     p.toggle(L"Lock the Dock", L"Dragging can no longer move, resize, reorder or remove anything", gP.locked, [](bool v) { setDock(&Prefs::locked, v); });
@@ -322,6 +331,10 @@ static void pageLook(Paint& p) {
     p.begin();
     p.slider(L"Dock", L"Solid", L"Clear", 0, 100, gP.dockClear, true, [](int v, bool done) { dockLive(!done); gP.dockClear = v; dockLayout(); if (done) apply(); });
     p.slider(L"Menu bar", L"Solid", L"Clear", 0, 100, gP.barClear, true, [](int v, bool done) { gP.barClear = v; barsRestyle(); if (done) apply(); });
+    p.end();
+    p.begin();
+    if (gOn) p.button(L"Cursor", L"Change the arrow across Windows", cursorName(), [] { settingsMenu(cursorOptions()); }, true);
+    else p.row(L"Cursor", L"Turn on DockBar to change the arrow across Windows", 44, false);
     p.end();
 }
 static void item(Paint& p, const wchar_t* t, const wchar_t* sub, int bit) {
@@ -394,9 +407,7 @@ static void pageIcons(Paint& p) {
             b.text = L"Use DockBar Icon"; b.fn = [key] { setCustomIcon(key, L""); }; b.checked = own.empty();
             c.text = L"Use Windows Icon"; c.fn = [key] { setCustomIcon(key, L"@windows"); }; c.checked = own == L"@windows";
             c.enabled = key != L"@launchpad";
-            POINT at;
-            GetCursorPos(&at);
-            openMenu({a, menuSep(), b, c}, at, MENU_BELOW);
+            settingsMenu({a, menuSep(), b, c});
         };
     }
     p.y += n ? (n + COLS - 1) / COLS * 92 + 10 : 0;
@@ -427,6 +438,7 @@ static void pageGeneral(Paint& p) {
         if (MessageBoxW(W.hwnd, L"Put everything in this window back to how it started?\n\nYour apps and their pictures stay.", L"Reset DockBar settings",
                         MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
         gP = Prefs();
+        resetCursor();
         rebuild();
         barsStatus();
         apply();
@@ -544,6 +556,7 @@ static void run(const wstring& id) {
     redraw();
 }
 static bool keyDown(WPARAM k) {
+    if (W.menu && menuKeyDown(k)) return true;
     if (k == 'W' && GetKeyState(VK_CONTROL) & 0x8000) { PostMessageW(W.hwnd, WM_CLOSE, 0, 0); return true; }
     if (k == VK_PRIOR || k == VK_NEXT) { W.scroll += k == VK_NEXT ? 300 : -300; redraw(); return true; }
     if (k == VK_TAB) {
