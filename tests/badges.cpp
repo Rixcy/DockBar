@@ -35,18 +35,58 @@ static HICON countIcon(const wchar_t* text) {
         auto g = gfx(&b);
         g->SetTextRenderingHint(G::TextRenderingHintAntiAlias);
         dot(*g, 8, 8, 8, G::Color(255, 238, 47, 67));
-        drawText(*g, text, F_BOLD, 12, G::Color::White, G::RectF(0, 0, 16, 16), G::StringAlignmentCenter);
+        drawText(*g, text, F_BOLD, text[1] ? 10.f : 12.f, G::Color::White, G::RectF(0, 0, 16, 16), G::StringAlignmentCenter);
     }
     HICON icon = nullptr;
     b.GetHICON(&icon);
     return icon;
 }
 
-static void layout(int edge, float scale) {
+static void checkBadgeTypes() {
+    vector<DWORD> v(16 * 16);
+    auto badge = [&] { return dockBadge({fromPixels(v, 16, 16)}); };
+    auto missing = badge();
+    check(missing && missing == dockBadge({}), "empty and unreadable images give the same dot");
+    for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
+        float dx = x - 7.5f, dy = y - 7.5f;
+        if (dx * dx + dy * dy < 36) v[y * 16 + x] = 0xfff25757;
+    }
+    check(badge() == missing, "a padded red dot stays a dot");
+    for (int y = 5; y < 11; y++) v[y * 16 + 8] = 0xffffffff;
+    auto count = badge();
+    check(count && count != missing, "a white mark on a padded red disc gets a badge");
+    v[8 * 16 + 8] = 0x80808080;
+    check(!badge(), "a translucent symbol keeps the supplied artwork");
+    v[8 * 16 + 8] = 0xff322b7a;
+    check(!badge(), "a coloured symbol on a red disc keeps the supplied artwork");
+    for (DWORD& p : v) if (p) p = 0xff18ae65;
+    check(!badge(), "other status colours keep the supplied artwork");
+    std::fill(v.begin(), v.end(), 0xfff25757);
+    check(!badge(), "a red square stays square");
+}
+
+// A flat Windows-style chat icon exercises the same path as an installed app.
+static IconPtr chatIcon() {
+    auto b = newBmp(N);
+    {
+        auto g = gfx(b.get());
+        dot(*g, 128, 128, 124, G::Color(255, 88, 101, 242));
+        G::SolidBrush white(G::Color::White);
+        G::GraphicsPath bubble;
+        roundRect(bubble, G::RectF(48, 63, 160, 118), 48);
+        g->FillPath(&white, &bubble);
+        G::Point tail[] = {{72, 164}, {70, 201}, {117, 169}};
+        g->FillPolygon(&white, tail, 3);
+        for (int x : {92, 128, 164}) dot(*g, (float)x, 122, 10, G::Color(255, 88, 101, 242));
+    }
+    return makeTile(b.get(), false);
+}
+
+static void layout(int edge, float scale, float size = 58) {
     D.edge = edge;
     D.s = scale;
-    D.cell = 58 * D.s;
-    int length = (int)(230 * scale), depth = (int)(84 * scale);
+    D.cell = size * D.s;
+    int length = (int)(D.items.size() * D.cell + 56 * scale), depth = (int)((size + 26) * scale);
     D.surf.ensure(vertical() ? depth : length, vertical() ? length : depth);
     D.glassAt = {0, 0, D.surf.w, D.surf.h};
     D.glass.assign(D.surf.w * D.surf.h, 0xff525575);
@@ -55,14 +95,14 @@ static void layout(int edge, float scale) {
 }
 
 static void setupDock(HWND app) {
-    for (int art : {201, 207, 202}) {
+    for (int art : {201, 0, 214, 203, 202}) {
         auto i = std::make_shared<Item>();
         i->appear = {1};
         i->pinned = true;
         i->pin.exe = std::to_wstring(art);
-        if (art == 207) i->wins = {app};
+        if (!art) i->wins = {app};
         D.items.push_back(i);
-        iconArrived(new IconResult{i->pin.key(), gP.iconStyle, 0, artTile(art)});
+        iconArrived(new IconResult{i->pin.key(), gP.iconStyle, 0, art ? artTile(art) : chatIcon()});
     }
     layout(EDGE_BOTTOM, 2);
 }
@@ -74,7 +114,11 @@ static vector<DWORD> frame(const wstring& file = L"") {
         CLSIDFromString(L"{557cf401-1a04-11d3-9a73-0000f81ef32e}", &jpg);
         G::Bitmap b(D.surf.w, D.surf.h, PixelFormat32bppRGB);
         { G::Graphics g(&b); g.Clear(G::Color(255, 32, 34, 60)); g.DrawImage(D.surf.gb.get(), 0, 0); }
-        check(b.Save(file.c_str(), &jpg, nullptr) == G::Ok, "saved dock image");
+        ULONG quality = 98;
+        G::EncoderParameters params{};
+        params.Count = 1;
+        params.Parameter[0] = {G::EncoderQuality, 1, G::EncoderParameterValueTypeLong, &quality};
+        check(b.Save(file.c_str(), &jpg, &params) == G::Ok, "saved dock image");
     }
     return pixels(D.surf.gb.get());
 }
@@ -90,6 +134,7 @@ int wmain(int argc, wchar_t** argv) {
     G::GdiplusStartupInput in;
     G::GdiplusStartup(&token, &in, nullptr);
     initFonts();
+    checkBadgeTypes();
     auto window = [](const wchar_t* cls) {
         return CreateWindowExW(0, cls, L"Sample", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, nullptr, nullptr, gInst, nullptr);
     };
@@ -139,6 +184,15 @@ int wmain(int argc, wchar_t** argv) {
     }
     auto three = frame(folder.empty() ? L"" : folder + L"\\badge.jpg");
     check(three != plain && forwarded == 1, "a 3 survives release and reaches both the dock and Explorer");
+    check(!D.overlays.empty() && D.overlays.front().badge, "a round 16 px count gets a smooth badge");
+    set(app, L"1");
+    auto one = frame(folder.empty() ? L"" : folder + L"\\one.jpg");
+    check(one != plain && one != three, "the sender's 1 and 3 stay distinct");
+    set(app, L"12");
+    auto twelve = frame(folder.empty() ? L"" : folder + L"\\twelve.jpg");
+    check(!D.overlays.empty() && D.overlays.front().badge && twelve != one && twelve != three && twelve != plain,
+          "a two-digit badge keeps its own mark");
+    set(app, L"3");
     set(second, L"8");
     check(frame() == three, "another app's badge does not leak across");
     auto& target = *D.items[1];
@@ -155,9 +209,24 @@ int wmain(int argc, wchar_t** argv) {
     DestroyIcon(expired);
     SendMessageW(band, WM_USER + 79, (WPARAM)app, (LPARAM)expired);
     auto indicator = frame(folder.empty() ? L"" : folder + L"\\indicator.jpg");
-    check(indicator != plain && indicator != eight && indicator != three, "an unreadable icon shows an indicator instead of a stale count");
+    check(indicator != plain && indicator != eight && indicator != three && indicator != twelve && indicator != one,
+          "an unreadable icon shows an indicator instead of a stale count");
     set(app, nullptr);
     check(frame() == plain && cleared == 2, "clearing removes the badge from both taskbars");
+    for (int size : {32, 72, 144}) {
+        layout(EDGE_BOTTOM, 1, (float)size);
+        set(app, L"1");
+        auto scaled = frame(folder.empty() ? L"" : folder + L"\\size-" + std::to_wstring(size) + L".jpg");
+        G::RectF r = box(target.x, iconBase(), target.w, target.w);
+        int red = 0, white = 0;
+        for (int y = (int)r.Y; y < r.Y + size * .35f; y++) for (int x = (int)(r.X + size * .65f); x < r.GetRight(); x++) {
+            DWORD p = scaled[y * D.surf.w + x];
+            if ((p >> 16 & 255) > 200 && (p & 255) < 100) red++;
+            if ((p >> 16 & 255) > 235 && (p >> 8 & 255) > 165 && (p & 255) > 165) white++;
+        }
+        check(red > size * size * .06f && white > 0, "a count stays visible at small, regular and magnified sizes");
+        set(app, nullptr);
+    }
     for (int edge : {EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT}) {
         layout(edge, edge == EDGE_BOTTOM ? 1.f : 1.5f);
         auto before = frame();

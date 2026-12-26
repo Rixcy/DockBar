@@ -516,6 +516,75 @@ SmallIcon smallIcon(HICON hi, bool tintMono) {
     s.mono = tint < 40 && top - lo < 90;
     return s;
 }
+// The circle sits towards the upper right, leaving room for its shadow over the app.
+static constexpr int badgeLevel = 1, badgeSide = N >> badgeLevel;
+static constexpr int badgeX = 69, badgeY = 59, badgeRadius = 51;
+static constexpr DWORD badgeRed = 0xfff64137;
+static vector<DWORD> redDisc(int radius) {
+    vector<DWORD> face(badgeSide * badgeSide);
+    for (int y = 0; y < badgeSide; y++) for (int x = 0; x < badgeSide; x++) {
+        float dx = x + .5f - badgeX, dy = y + .5f - badgeY - 3;
+        if (dx * dx + dy * dy < radius * radius) face[y * badgeSide + x] = 0x58000000;
+    }
+    boxBlur(face, badgeSide, badgeSide, 4);
+    for (int y = 0; y < badgeSide; y++) for (int x = 0; x < badgeSide; x++) {
+        float dx = x + .5f - badgeX, dy = y + .5f - badgeY;
+        float cover = unit(radius + .5f - std::sqrt(dx * dx + dy * dy));
+        DWORD& p = face[y * badgeSide + x];
+        p = litPixel(badgeRed, 0, cover, p);
+    }
+    return face;
+}
+static IconPtr unreadDot() {
+    static IconPtr dot = finish(redDisc(30), badgeLevel);
+    return dot;
+}
+
+// Windows gives us pixels, not an unread count. Rebuild only round red badges
+// and keep the sender's actual white marks, including symbols and multiple digits.
+IconPtr dockBadge(const SmallIcon& image) {
+    if (!image.bmp) return unreadDot();
+    auto v = pixels(image.bmp.get());
+    int w = image.bmp->GetWidth(), h = image.bmp->GetHeight();
+    Box disc;
+    if (!bounds(v, w, h, 127, disc)) return bounds(v, w, h, 0, disc) ? nullptr : unreadDot();
+    if (disc.w() < 8 || std::abs(disc.w() - disc.h()) > 1) return nullptr;
+    float base[3] = {};
+    int reds = 0;
+    for (int y = disc.y0; y <= disc.y1; y++) for (int x = disc.x0; x <= disc.x1; x++) {
+        float dx = (x - disc.x0 + .5f) * 2 / disc.w() - 1, dy = (y - disc.y0 + .5f) * 2 / disc.h() - 1;
+        float d2 = dx * dx + dy * dy;
+        DWORD p = v[y * w + x];
+        int a = p >> 24, r = p >> 16 & 255, g = p >> 8 & 255, b = p & 255;
+        if ((d2 < .68f && a < 250) || (d2 > 1.2f && a > 127)) return nullptr;
+        if (a >= 250 && r >= 180 && r - max(g, b) > 100 && std::abs(g - b) < 55) {
+            base[0] += b;
+            base[1] += g;
+            base[2] += r;
+            reds++;
+        }
+    }
+    if (reds < disc.w() * disc.h() / 3) return nullptr;
+    for (float& c : base) c /= reds;
+    if (!whiteMask(v, base)) return nullptr;
+    DWORD peak = *std::max_element(v.begin(), v.end()) >> 24;
+    if (peak < 16) return unreadDot();
+    Box mark;
+    if (peak < 160 || !bounds(v, w, h, 64, mark) || mark.h() < 2) return nullptr;
+    // Cache the face and sharpen the original mark once when the overlay arrives.
+    static const auto discPixels = redDisc(badgeRadius);
+    auto out = discPixels;
+    float scale = 2 * badgeRadius * min(.42f / mark.h(), .7f / mark.w());
+    float cx = (mark.x0 + mark.x1) / 2.f, cy = (mark.y0 + mark.y1) / 2.f;
+    for (int y = -badgeRadius; y < badgeRadius; y++) for (int x = -badgeRadius; x < badgeRadius; x++) {
+        float ink = sampleInk(v, w, h, cx + (x + .5f) / scale, cy + (y + .5f) / scale);
+        if (ink < .08f) continue;
+        DWORD& p = out[(badgeY + y) * badgeSide + badgeX + x];
+        p = litPixel(p, max(ink * .35f, unit((ink - .5f) * 2.4f + .5f)), 1, 0);
+    }
+    return finish(std::move(out), badgeLevel);
+}
+
 void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha) {
     if (!i.bmp) return;
     G::ImageAttributes ia;

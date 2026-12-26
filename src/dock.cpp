@@ -22,6 +22,7 @@ struct Overlay {
     HWND window;
     DWORD pid;
     SmallIcon image;
+    IconPtr badge;
     bool alive() const {
         DWORD owner = 0;
         return GetWindowThreadProcessId(window, &owner) && owner == pid;
@@ -334,7 +335,10 @@ void dockOverlay(HWND window, HICON icon) {
     auto old = std::find_if(v.begin(), v.end(), [window](const Overlay& o) { return o.window == window; });
     if (old != v.end()) v.erase(old);
     else if (!icon) return;
-    if (icon) v.insert(v.begin(), {window, pid, smallIcon(icon, false)});
+    if (icon) {
+        auto image = smallIcon(icon, false);
+        v.insert(v.begin(), {window, pid, image, dockBadge(image)});
+    }
     dockInvalidate();
 }
 
@@ -454,10 +458,13 @@ static void drawItem(G::Graphics& g, const Item& i, G::RectF r, float alpha) {
     if (i.wins.empty() || r.Width < 1) return;
     for (auto& o : D.overlays) {
         if (std::find(i.wins.begin(), i.wins.end(), o.window) == i.wins.end() || !o.alive()) continue;
-        float size = min(r.Width * .5f, max(16 * D.s, r.Width * .36f));
-        if (o.image.bmp) drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
-        // The app set an overlay but its image was unavailable. Keep the signal without inventing a count.
-        else dot(g, r.GetRight() - size * .42f, r.Y + size * .42f, size * .31f, G::Color((BYTE)(255 * alpha), 255, 59, 48));
+        if (o.badge) {
+            float size = min(r.Width * .5f, max(20 * D.s, r.Width * .47f));
+            drawIcon(D.surf, o.badge, r.GetRight() - size, r.Y, size, alpha);
+        } else {
+            float size = min(r.Width * .5f, max(16 * D.s, r.Width * .36f));
+            drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
+        }
         break;
     }
 }
