@@ -295,9 +295,11 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         }
         return 0;
     case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); return 0;
-    case WM_ICON_PICKED: {
-        std::unique_ptr<IconPick> p((IconPick*)l);
-        if (!p->path.empty()) setCustomIcon(p->key, p->path);
+    case WM_FILE_PICKED: {
+        std::unique_ptr<FilePick> p((FilePick*)l);
+        if (p->path.empty()) return 0;
+        if (p->kind == PickKind::Icon) setCustomIcon(p->key, p->path);
+        else if (gOn) importCursor(p->path);
         return 0;
     }
     case WM_TRASH_STATE: dockTrash(w != 0); return 0;

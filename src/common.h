@@ -31,7 +31,7 @@ enum {
     WM_TRAY,                    // tray icon callback
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
-    WM_ICON_PICKED              // lParam = IconPick*, from the file picker's thread
+    WM_FILE_PICKED              // lParam = FilePick*, from the file picker's thread
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
@@ -129,7 +129,9 @@ wstring wallpaperSignature();
 struct IconSet { vector<DWORD> mip[3]; };    // 256, 128, 64 px, premultiplied
 struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0, style = -1, gen = 0; }; // style -1: the chosen one
 struct IconResult { wstring key; int style, gen; std::shared_ptr<IconSet> icon; };
-struct IconPick { wstring key, path; };
+enum class PickKind { Icon, Cursor };
+struct FilePick { PickKind kind; wstring key, path; };
+void pickFile(PickKind kind, const wstring& key = L"");
 typedef std::shared_ptr<IconSet> IconPtr;
 void initIcons();
 IconPtr findIcon(IconReq r);                 // cached icon, or the previous one while it loads
@@ -195,6 +197,7 @@ void menuPoll();                             // closes the menu on outside click
 // ---------- cursor.cpp ----------
 void addCursorOptions(vector<MenuItem>& items);
 void cursorStart();
+void importCursor(const wstring& path);
 bool cursorRestore();
 
 // ---------- taskbar.cpp ----------

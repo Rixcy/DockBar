@@ -44,9 +44,21 @@ static const struct {
     {L"Extra Large Mac Cursor", 56}
 };
 
+static constexpr DWORD custom = ARRAYSIZE(styles);
+
+static wstring cursorFolder() { return dataDir() + L"\\Icons"; }
+
+static wstring savedCursor() {
+    switch (regGet(L"CursorFile", 0)) {
+    case 1: return cursorFolder() + L"\\Custom.cur";
+    case 2: return cursorFolder() + L"\\Custom.ani";
+    default: return {};
+    }
+}
+
 static DWORD preference() {
     DWORD style = regGet(L"CursorStyle", 0);
-    return style < ARRAYSIZE(styles) ? style : 0;
+    return style <= custom ? style : 0;
 }
 
 // Only reload the user's saved scheme if DockBar took over the arrow.
@@ -56,9 +68,7 @@ bool cursorRestore() {
     return regSet(L"CursorActive", 0);
 }
 
-static bool apply(DWORD style) {
-    if (!style) return cursorRestore();
-    HCURSOR arrow = makeArrow(MulDiv(styles[style].side, GetDpiForSystem(), 96));
+static bool installArrow(DWORD style, HCURSOR arrow) {
     if (!arrow) return false;
     // Leave the watchdog a recovery marker before Windows takes ownership of the handle.
     DWORD previous = regGet(L"CursorActive", 0);
@@ -71,6 +81,54 @@ static bool apply(DWORD style) {
     return false;
 }
 
+static bool apply(DWORD style) {
+    if (!style) return cursorRestore();
+    if (style == custom) {
+        wstring path = savedCursor();
+        return !path.empty() && installArrow(style, LoadCursorFromFileW(path.c_str()));
+    }
+    return installArrow(style, makeArrow(MulDiv(styles[style].side, GetDpiForSystem(), 96)));
+}
+
+static void warn(const wchar_t* message) {
+    MessageBoxW(gCtl, message, APP_NAME, MB_ICONWARNING | MB_TOPMOST);
+}
+
+static void selectStyle(DWORD style) {
+    if (!apply(style)) warn(L"Windows could not change the cursor.");
+    else if (!regSet(L"CursorStyle", style)) warn(L"DockBar could not save the cursor choice for next time.");
+}
+
+void importCursor(const wstring& path) {
+    wstring ext = lower(path.substr(min(path.rfind(L'.'), path.size())));
+    if (ext != L".cur" && ext != L".ani") {
+        warn(L"Choose a Windows cursor (.cur) or animated cursor (.ani).");
+        return;
+    }
+    wstring dir = cursorFolder(), pending = dir + L"\\Pending" + ext, dest = dir + L"\\Custom" + ext;
+    SHCreateDirectoryExW(nullptr, dir.c_str(), nullptr);
+    if (!CopyFileW(path.c_str(), pending.c_str(), FALSE)) {
+        warn(L"DockBar could not copy this cursor. Check that the file is accessible.");
+        return;
+    }
+    DWORD previous = regGet(L"CursorActive", 0);
+    wstring old = savedCursor();
+    if (!installArrow(custom, LoadCursorFromFileW(pending.c_str()))) {
+        DeleteFileW(pending.c_str());
+        warn(L"Windows could not use this cursor. Try another .cur or .ani file.");
+        return;
+    }
+    if (!MoveFileExW(pending.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING) ||
+        !regSet(L"CursorFile", ext == L".cur" ? 1 : 2)) {
+        DeleteFileW(pending.c_str());
+        if (previous > custom || !apply(previous)) cursorRestore();
+        warn(L"DockBar could not save this cursor.");
+        return;
+    }
+    if (!old.empty() && old != dest) DeleteFileW(old.c_str());
+    if (!regSet(L"CursorStyle", custom)) warn(L"DockBar could not save the cursor choice for next time.");
+}
+
 void cursorStart() {
     if (!apply(preference())) cursorRestore();
 }
@@ -81,16 +139,22 @@ void addCursorOptions(vector<MenuItem>& items) {
         MenuItem item;
         item.text = styles[i].label;
         item.checked = active == i;
-        item.fn = [i] {
-            if (!apply(i))
-                MessageBoxW(gCtl, L"Windows could not change the cursor.", APP_NAME, MB_ICONWARNING | MB_TOPMOST);
-            else if (!regSet(L"CursorStyle", i))
-                MessageBoxW(gCtl, L"DockBar could not save the cursor choice for next time.", APP_NAME, MB_ICONWARNING | MB_TOPMOST);
-        };
+        item.fn = [i] { selectStyle(i); };
         if (i) item.preview = [i](G::Graphics& g, G::RectF r) {
             float s = r.Height / 24, scale = s * styles[i].side / 72.f;
             drawArrow(g, r.GetRight() - 18 * s - 8 * scale, r.Y + r.Height / 2 - 11.75f * scale, scale);
         };
         items.push_back(std::move(item));
     }
+    if (fileExists(savedCursor())) {
+        MenuItem item;
+        item.text = L"Custom Cursor";
+        item.checked = active == custom;
+        item.fn = [] { selectStyle(custom); };
+        items.push_back(std::move(item));
+    }
+    MenuItem choose;
+    choose.text = L"Choose Cursor\u2026";
+    choose.fn = [] { pickFile(PickKind::Cursor); };
+    items.push_back(std::move(choose));
 }

@@ -564,17 +564,21 @@ void setCustomIcon(const wstring& key, const wstring& value) {
     settingsRefresh();
 }
 void pickIcon(const wstring& key) {
-    static bool open = false;
-    if (open) return;
-    open = true;
-    std::thread([key] {
+    pickFile(PickKind::Icon, key);
+}
+void pickFile(PickKind kind, const wstring& key) {
+    static std::atomic<bool> open{false};
+    if (open.exchange(true)) return;
+    std::thread([kind, key] {
         CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         IFileOpenDialog* d = nullptr;
-        auto* res = new IconPick{key, L""};
+        auto* res = new FilePick{kind, key, L""};
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_IFileOpenDialog, (void**)&d)) && d) {
-            COMDLG_FILTERSPEC f[] = {{L"Pictures", L"*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.gif"}};
-            d->SetFileTypes(1, f);
-            d->SetTitle(L"Choose an Icon");
+            bool cursor = kind == PickKind::Cursor;
+            COMDLG_FILTERSPEC f = cursor ? COMDLG_FILTERSPEC{L"Windows cursors", L"*.cur;*.ani"}
+                                         : COMDLG_FILTERSPEC{L"Pictures", L"*.png;*.ico;*.jpg;*.jpeg;*.bmp;*.gif"};
+            d->SetFileTypes(1, &f);
+            d->SetTitle(cursor ? L"Choose a Cursor" : L"Choose an Icon");
             IShellItem* it = nullptr;
             PWSTR p = nullptr;
             if (SUCCEEDED(d->Show(nullptr)) && SUCCEEDED(d->GetResult(&it)) && it) {
@@ -586,7 +590,7 @@ void pickIcon(const wstring& key) {
         }
         CoUninitialize();
         open = false;
-        if (!PostMessageW(gCtl, WM_ICON_PICKED, 0, (LPARAM)res)) delete res;
+        if (!PostMessageW(gCtl, WM_FILE_PICKED, 0, (LPARAM)res)) delete res;
     }).detach();
 }
 // Bilinear scaling straight into the window's pixels. This runs for every icon on every hover
