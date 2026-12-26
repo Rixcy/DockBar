@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DockBar: a Mac-style dock and menu bar for Windows 11</title>
+<meta name="description" content="DockBar hides the Windows taskbar and gives you a Mac-style dock and menu bar. Free and open source, with one shortcut to switch back.">
+<link rel="canonical" href="https://rixcy.github.io/DockBar/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="DockBar: a Mac-style dock and menu bar for Windows 11">
+<meta property="og:description" content="Free and open source, with one shortcut to switch back to the taskbar.">
+<meta property="og:url" content="https://rixcy.github.io/DockBar/">
+<meta property="og:image" content="https://rixcy.github.io/DockBar/img/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#3f9cf0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#050f20" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="img/icon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="img/icon-180.png">
+<link rel="preload" href="fonts/anek-latin-expanded-bold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script>
+// Before the first paint, so the page never flashes the wrong theme.
+const page = document.documentElement
+page.dataset.theme = page.dataset.tone = localStorage.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+page.classList.add('js')
+</script>
+</head>
+<body>
+
+<a class="skip" href="#dock">Skip to content</a>
+
+<header class="menubar">
+	<a class="name" href="#top"><svg class="mark" viewBox="0 0 16 11" aria-hidden="true"><path d="M1 0h14a1 1 0 0 1 0 2H1a1 1 0 0 1 0-2Z"/><rect y="7" width="4" height="4" rx="1.1"/><rect x="5" y="5" width="6" height="6" rx="1.6"/><rect x="12" y="7" width="4" height="4" rx="1.1"/></svg><b>DockBar</b></a>
+	<nav aria-label="Menu bar"></nav>
+	<a class="get" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download</a>
+	<div class="status" aria-hidden="true">
+		<svg class="net" viewBox="0 0 20 16"><path d="M3.300 5.600a9.500 9.500 0 0 1 13.400 0M5.900 8.300a5.800 5.800 0 0 1 8.200 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 13.500 7.200 10.700a4 4 0 0 1 5.600 0Z"/></svg>
+		<svg class="sound" viewBox="0 0 20 16"><path d="M2 6h2.500L8.500 2.500v11L4.500 10H2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M11.300 6a3 3 0 0 1 0 4M13.500 4a6 6 0 0 1 0 8M15.700 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>
+		<svg class="search" viewBox="0 0 20 16"><circle cx="9" cy="7" r="4.800" fill="none" stroke="currentColor" stroke-width="1.500"/><path d="m12.600 10.600 3.400 3.400" stroke="currentColor" stroke-width="1.900" stroke-linecap="round"/></svg>
+		<svg class="quick" viewBox="0 0 20 16"><rect x="3.100" y="1.600" width="13.800" height="5" rx="2.500" fill="none" stroke="currentColor" stroke-width="1.200"/><circle cx="5.700" cy="4.100" r="1.700"/><path fill-rule="evenodd" d="M5.300 9.400h9.400a2.800 2.800 0 0 1 0 5.600H5.300a2.800 2.800 0 0 1 0-5.600Zm9.100 1a1.800 1.800 0 1 0 0 3.600 1.800 1.800 0 0 0 0-3.600Z"/></svg>
+		<time></time>
+	</div>
+</header>
+
+<main>
+<section class="hero" id="top">
+	<div class="wrap">
+		<h1>A Mac-style dock and menu bar for Windows 11</h1>
+		<p class="lead">DockBar hides the Windows taskbar, then puts a dock along the bottom and a menu bar across the top. One shortcut switches back.</p>
+		<p class="actions"><a class="button" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download for Windows 11</a> <a href="https://github.com/rixcy/DockBar">Source on GitHub</a></p>
+		<p class="fine">Free and open source. One small file, no admin rights needed.</p>
+	</div>
+</section>
+
+<section class="wrap" id="dock">
+	<div class="intro">
+		<h2>A dock with your apps already in it</h2>
+		<p>The first time it runs, DockBar copies the apps you’ve pinned to the Windows taskbar, in the same order.<span class="mouse"> The dock on this page moves like the real one, so try it.</span></p>
+	</div>
+	<div class="specimen">
+		<div class="strip">
+			<div class="dock still" data-at="music" aria-hidden="true">
+				<div class="panel"></div>
+				<ul>
+					<li><a><img src="icons/launchpad.svg" alt=""></a></li>
+					<li><a><img src="icons/files.svg" alt=""></a></li>
+					<li class="wide"><a><img src="icons/browser.svg" alt=""></a></li>
+					<li class="open"><a><img src="icons/mail.svg" alt=""></a></li>
+					<li class="wide"><a><img src="icons/calendar.svg" alt=""></a></li>
+					<li class="wide"><a><img src="icons/photos.svg" alt=""></a></li>
+					<li class="open"><a data-name="Music"><img src="icons/music.svg" alt=""></a></li>
+					<li class="wide"><a><img src="icons/terminal.svg" alt=""></a></li>
+					<li class="sep"></li>
+					<li><a><img class="loose" src="icons/bin.svg" alt=""></a></li>
+				</ul>
+				<span class="tip"></span>
+			</div>
+		</div>
+		<ul class="callouts">
+			<li data-for="launchpad"><b>Launchpad opens Start</b> Your Start menu still works as it always did.</li>
+			<li data-for="mail"><b>A dot means it’s open</b> Click to open an app or switch to it. Click again to minimise it.</li>
+			<li data-for="music"><b>Icons grow under the pointer</b> Drag one along to move it, or up and out to remove it.</li>
+			<li data-for="bin"><b>The Recycle Bin</b> Drop files on it to delete them. Right-click to empty it.</li>
+		</ul>
+	</div>
+</section>
+
+<section class="wrap" id="menu-bar">
+	<div class="intro">
+		<h2>A menu bar that follows the app in front</h2>
+		<p>The bold name is the app you’re using. File, Edit, View and Window press its usual shortcuts for you, so Copy sends Ctrl+C. If an app doesn’t have a shortcut, that item does nothing there.</p>
+	</div>
+	<figure class="sheet">
+		<div class="menus" tabindex="0" role="group" aria-label="DockBar’s menus">
+			<div>
+				<h3>Apple menu</h3>
+				<ul class="menu">
+					<li>About This PC</li><li class="sep"></li>
+					<li>DockBar Settings…</li><li>System Settings…</li><li>Microsoft Store…</li><li class="sep"></li>
+					<li>Task Manager…</li><li>Show Windows Taskbar for 10 Seconds</li><li class="sep"></li>
+					<li class="on">Start with Windows</li><li>Mac Keyboard Shortcuts <kbd>Alt = Command</kbd></li><li>Turn Off DockBar <kbd>Ctrl+Alt+F12</kbd></li><li class="sep"></li>
+					<li>Sleep</li><li>Restart…</li><li>Shut Down…</li><li class="sep"></li>
+					<li>Lock Screen</li><li>Sign Out…</li>
+				</ul>
+			</div>
+			<div>
+				<h3>Music</h3>
+				<ul class="menu"><li>Hide Music</li><li>Hide Others</li><li class="sep"></li><li>Quit Music <kbd>Alt+F4</kbd></li></ul>
+				<h3>File</h3>
+				<ul class="menu"><li>New <kbd>Ctrl+N</kbd></li><li>Open… <kbd>Ctrl+O</kbd></li><li class="sep"></li><li>Save <kbd>Ctrl+S</kbd></li><li>Print… <kbd>Ctrl+P</kbd></li><li class="sep"></li><li>Close Window</li></ul>
+			</div>
+			<div>
+				<h3>Edit</h3>
+				<ul class="menu"><li>Undo <kbd>Ctrl+Z</kbd></li><li>Redo <kbd>Ctrl+Y</kbd></li><li class="sep"></li><li>Cut <kbd>Ctrl+X</kbd></li><li class="hot">Copy <kbd>Ctrl+C</kbd></li><li>Paste <kbd>Ctrl+V</kbd></li><li>Select All <kbd>Ctrl+A</kbd></li><li class="sep"></li><li>Find… <kbd>Ctrl+F</kbd></li><li>Emoji &amp; Symbols <kbd>Win+.</kbd></li></ul>
+				<h3>Help</h3>
+				<ul class="menu"><li>Help for This App <kbd>F1</kbd></li><li>Windows Help</li></ul>
+			</div>
+			<div>
+				<h3>View</h3>
+				<ul class="menu"><li>Zoom In <kbd>Ctrl++</kbd></li><li>Zoom Out <kbd>Ctrl+−</kbd></li><li>Actual Size <kbd>Ctrl+0</kbd></li><li class="sep"></li><li>Full Screen <kbd>F11</kbd></li></ul>
+				<h3>Window</h3>
+				<ul class="menu"><li>Minimize</li><li>Zoom</li><li class="sep"></li><li>Mission Control <kbd>Win+Tab</kbd></li><li>Show Desktop <kbd>Win+D</kbd></li><li class="sep"></li><li class="on">Morning playlist</li><li>Holiday photos</li></ul>
+			</div>
+		</div>
+		<figcaption>Every menu at once. In DockBar, one opens at a time.</figcaption>
+	</figure>
+	<div class="pair">
+		<figure class="sheet">
+			<fieldset class="tray">
+				<legend>Other apps’ icons</legend>
+				<svg class="parts" aria-hidden="true">
+					<symbol id="cloud" viewBox="0 0 16 16"><path d="M4.500 13a3.300 3.300 0 0 1-.4-6.600 4.300 4.300 0 0 1 8.200 1A2.850 2.850 0 0 1 12 13Z" fill="currentColor"/></symbol>
+					<symbol id="vpn" viewBox="0 0 16 16"><path d="m8 1 5.700 2v4.300c0 3.600-2.300 6.300-5.700 7.700-3.400-1.400-5.700-4.100-5.700-7.700V3Z" fill="#23a45a"/><path d="m5.300 7.900 2 2 3.500-3.900" fill="none" stroke="#fff" stroke-width="1.600" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+					<symbol id="clip" viewBox="0 0 16 16"><rect x="2.500" y="2.200" width="11" height="13" rx="1.800" fill="#f0a23a"/><rect x="4.200" y="4.300" width="7.600" height="9.200" rx=".7" fill="#fff"/><path d="M5.700 7.200h4.600M5.700 9.200h4.600M5.700 11.200h2.800" stroke="#8a9aa5"/><rect x="5.300" y=".8" width="5.400" height="3" rx="1" fill="#54626e"/></symbol>
+					<symbol id="keys" viewBox="0 0 16 16"><rect x=".8" y="3.300" width="14.400" height="9.400" rx="2" fill="#3f78e0"/><path d="M3.500 6.300h1M6.200 6.300h1M8.900 6.300h1M11.600 6.300h1M4.800 9.700h6.400" stroke="#fff" stroke-width="1.500"/></symbol>
+					<symbol id="pin" viewBox="-8 -8 16 16"><path d="M-3.200-6h6.400l-1 1.600v3.200l2 2.600h-8.400l2-2.600v-3.200ZM0 1.400V6" stroke="currentColor" stroke-width="1.200" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+				</svg>
+				<div class="line" aria-hidden="true">
+					<svg class="arrow" viewBox="0 0 20 16"><path d="m5.500 6 4.500 4.500L14.500 6" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"/></svg>
+					<svg class="keys"><use href="#keys"/></svg><svg class="clip"><use href="#clip"/></svg><svg class="cloud"><use href="#cloud"/></svg><svg class="vpn"><use href="#vpn"/></svg>
+					<svg viewBox="0 0 20 16"><path d="M2 6h2.500L8.500 2.500v11L4.500 10H2Z" stroke="currentColor" stroke-linejoin="round"/><path d="M11.300 6a3 3 0 0 1 0 4M13.500 4a6 6 0 0 1 0 8M15.700 2a9 9 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/></svg>
+					<svg viewBox="0 0 20 16"><path d="M3.300 5.600a9.500 9.500 0 0 1 13.400 0M5.900 8.300a5.800 5.800 0 0 1 8.200 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 13.500 7.200 10.700a4 4 0 0 1 5.600 0Z"/></svg>
+					<span>Fri 11 Dec  10:41</span>
+				</div>
+				<ul class="menu">
+					<li><label><svg aria-hidden="true"><use href="#keys"/></svg>shortcuts.ahk <kbd>AutoHotkey</kbd><input type="checkbox" name="keys" aria-label="Keep shortcuts.ahk in the menu bar"><svg class="pin" aria-hidden="true"><use href="#pin"/></svg></label></li>
+					<li><label><svg aria-hidden="true"><use href="#clip"/></svg>Clipboard history<input type="checkbox" name="clip" aria-label="Keep Clipboard history in the menu bar"><svg class="pin" aria-hidden="true"><use href="#pin"/></svg></label></li>
+					<li><label><svg aria-hidden="true"><use href="#cloud"/></svg>Cloud Drive: up to date<input type="checkbox" name="cloud" aria-label="Keep Cloud Drive in the menu bar" checked><svg class="pin" aria-hidden="true"><use href="#pin"/></svg></label></li>
+					<li><label><svg aria-hidden="true"><use href="#vpn"/></svg>VPN: connected<input type="checkbox" name="vpn" aria-label="Keep VPN in the menu bar" checked><svg class="pin" aria-hidden="true"><use href="#pin"/></svg></label></li>
+				</ul>
+			</fieldset>
+			<figcaption>Try the pins.</figcaption>
+		</figure>
+		<dl>
+			<dt>Other apps’ icons</dt><dd>OneDrive, AutoHotkey and the rest are behind the small arrow, and work as they do on the taskbar. Pin the ones you want to see all the time.</dd>
+			<dt>Quick Settings and notifications</dt><dd>Click the icons or the clock and they open just below the menu bar.</dd>
+			<dt>Volume</dt><dd>Scroll over the speaker to change it.</dd>
+			<dt>More monitors</dt><dd>Each one gets its own menu bar.</dd>
+		</dl>
+	</div>
+</section>
+
+<section class="wrap" id="settings">
+	<div class="intro">
+		<h2>Move it, resize it, <br>recolour it</h2>
+		<p>The Apple menu opens a Settings window for all of this.<span class="live-only"> Here’s a working copy. It changes the dock and menu bar on this page.</span></p>
+	</div>
+	<div class="bench">
+		<form class="window" autocomplete="off" aria-label="DockBar Settings, controlling this page" data-page="dock">
+			<svg class="parts" aria-hidden="true">
+				<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#4ea3f2"/><stop offset="1" stop-color="#deeef0"/></linearGradient>
+				<symbol id="scene" viewBox="0 0 132 78" preserveAspectRatio="none"><path fill="url(#sky)" d="M0 0h132v78H0Z"/><ellipse cx="26" cy="83" rx="73" ry="39" fill="#96ce5c"/><ellipse cx="112" cy="90" rx="79" ry="39" fill="#2e964e"/></symbol>
+				<symbol id="look" viewBox="0 0 124 74"><path class="tint" d="M0 0h124v9H0Z"/><rect class="tint" x="16" y="48" width="92" height="20" rx="6"/><rect x="22" y="51.500" width="13" height="13" rx="4" fill="#ff5f57"/><rect x="38.800" y="51.500" width="13" height="13" rx="4" fill="#ffb02e"/><rect x="55.600" y="51.500" width="13" height="13" rx="4" fill="#34c759"/><rect x="72.400" y="51.500" width="13" height="13" rx="4" fill="#32ade6"/><rect class="own" x="89.200" y="51.500" width="13" height="13" rx="4"/></symbol>
+			</svg>
+			<fieldset class="side">
+				<legend>Page</legend>
+				<span class="lights" aria-hidden="true"></span>
+				<label><input type="radio" name="page" value="dock" checked><svg viewBox="0 0 22 22" style="--c: #1f7af0"><rect x="4.500" y="5.500" width="13" height="11" rx="2.500"/><path d="M8 13.300h6" stroke-width="2.600"/></svg>Dock</label>
+				<label><input type="radio" name="page" value="look"><svg viewBox="0 0 22 22" style="--c: #a35be0"><circle cx="11" cy="11" r="6"/><path d="M11 5a6 6 0 0 1 0 12Z" fill="#fff"/></svg>Appearance</label>
+				<label><input type="radio" name="page" value="bar"><svg viewBox="0 0 22 22" style="--c: #2c2d33"><rect x="4.500" y="5.500" width="13" height="11" rx="2.500"/><path d="M6.300 7.700h9.400" stroke-width="3.400"/></svg>Menu Bar</label>
+			</fieldset>
+
+			<div class="page dock-page">
+				<h3>Dock</h3>
+				<div class="card">
+					<label class="row slide"><span>Size</span><span><input type="range" name="size" min="32" max="96" value="58"><small>Small<i>Large</i></small></span></label>
+					<label class="row"><span>Magnification<small>Icons grow as the pointer passes over them</small></span><input type="checkbox" role="switch" name="magnify" checked></label>
+					<label class="row slide"><span>Magnified size</span><span><input type="range" name="zoom" min="40" max="160" value="96"><small>Min<i>Max</i></small></span></label>
+				</div>
+				<fieldset>
+					<legend>Position on screen</legend>
+					<div class="card choices three">
+						<label><input type="radio" name="edge" value="left"><svg viewBox="0 0 132 78"><use href="#scene"/><rect x="4" y="14" width="11" height="50" rx="3.500"/></svg>Left</label>
+						<label><input type="radio" name="edge" value="bottom" checked><svg viewBox="0 0 132 78"><use href="#scene"/><rect x="30" y="63" width="72" height="11" rx="3.500"/></svg>Bottom</label>
+						<label><input type="radio" name="edge" value="right"><svg viewBox="0 0 132 78"><use href="#scene"/><rect x="117" y="14" width="11" height="50" rx="3.500"/></svg>Right</label>
+					</div>
+				</fieldset>
+				<div class="card">
+					<label class="row"><span>Automatically hide and show the Dock</span><input type="checkbox" role="switch" name="hide"></label>
+					<label class="row"><span>Show dots under open apps</span><input type="checkbox" role="switch" name="dots" checked></label>
+					<label class="row"><span>Bounce icons when opening apps</span><input type="checkbox" role="switch" name="bounce" checked></label>
+				</div>
+			</div>
+
+			<div class="page look-page">
+				<h3>Appearance</h3>
+				<fieldset>
+					<legend>Theme</legend>
+					<div class="card choices">
+						<label><input type="radio" name="look" value="auto" checked><svg viewBox="0 0 124 74"><use href="#scene"/><use href="#look" data-tone="light"/><use href="#look" data-tone="dark" class="half"/></svg>Automatic</label>
+						<label><input type="radio" name="look" value="light"><svg viewBox="0 0 124 74" data-tone="light"><use href="#scene"/><use href="#look"/></svg>Light</label>
+						<label><input type="radio" name="look" value="dark"><svg viewBox="0 0 124 74" data-tone="dark"><use href="#scene"/><use href="#look"/></svg>Dark</label>
+						<label><input type="radio" name="look" value="graphite"><svg viewBox="0 0 124 74" data-look="graphite"><use href="#scene"/><use href="#look"/></svg>Graphite</label>
+						<label><input type="radio" name="look" value="midnight"><svg viewBox="0 0 124 74" data-look="midnight"><use href="#scene"/><use href="#look"/></svg>Midnight</label>
+						<label><input type="radio" name="look" value="ocean"><svg viewBox="0 0 124 74" data-look="ocean"><use href="#scene"/><use href="#look"/></svg>Ocean</label>
+						<label><input type="radio" name="look" value="rose"><svg viewBox="0 0 124 74" data-look="rose"><use href="#scene"/><use href="#look"/></svg>Rose</label>
+						<label><input type="radio" name="look" value="plum"><svg viewBox="0 0 124 74" data-look="plum"><use href="#scene"/><use href="#look"/></svg>Plum</label>
+					</div>
+				</fieldset>
+				<fieldset>
+					<legend>Transparency</legend>
+					<div class="card">
+						<label class="row slide"><span>Dock</span><span><input type="range" name="dockClear" min="0" max="100" value="55"><small>Solid<i>Clear</i></small></span></label>
+						<label class="row slide"><span>Menu bar</span><span><input type="range" name="barClear" min="0" max="100" value="70"><small>Solid<i>Clear</i></small></span></label>
+					</div>
+				</fieldset>
+			</div>
+
+			<div class="page bar-page">
+				<h3>Menu Bar</h3>
+				<div class="card"><label class="row"><span>Show the menu bar</span><input type="checkbox" role="switch" name="bar" checked></label></div>
+				<fieldset>
+					<legend>Items</legend>
+					<div class="card">
+						<label class="row"><span>App menus<small>File, Edit, View, Window and Help</small></span><input type="checkbox" role="switch" name="menus" checked></label>
+						<label class="row"><span>Sound</span><input type="checkbox" role="switch" name="sound" checked></label>
+						<label class="row"><span>Network</span><input type="checkbox" role="switch" name="net" checked></label>
+						<label class="row"><span>Search</span><input type="checkbox" role="switch" name="search" checked></label>
+						<label class="row"><span>Quick Settings</span><input type="checkbox" role="switch" name="quick" checked></label>
+					</div>
+				</fieldset>
+				<fieldset>
+					<legend>Clock</legend>
+					<div class="card">
+						<label class="row"><span>Date</span><input type="checkbox" role="switch" name="date" checked></label>
+						<label class="row"><span>Seconds</span><input type="checkbox" role="switch" name="seconds"></label>
+						<div class="row" role="radiogroup" aria-label="Time format"><span>Time format</span><span class="segments"><label><input type="radio" name="clock" value="0" checked>As Windows</label><label><input type="radio" name="clock" value="12">12-hour</label><label><input type="radio" name="clock" value="24">24-hour</label></span></div>
+					</div>
+				</fieldset>
+			</div>
+		</form>
+		<dl>
+			<dt>Or do it by hand</dt><dd>Drag the dock’s divider to resize it. Drag the empty glass at either end to move it to another side.</dd>
+			<dt>Icons</dt><dd>Choose Mac, dark, mono or the original Windows icons, or give any app your own picture.</dd>
+			<dt>Separators</dt><dd>Add thin lines to group your apps.</dd>
+			<dt>Lock the Dock</dt><dd>Stop anything being dragged by accident.</dd>
+			<dd class="live-only"><button class="button quiet" type="button" data-reset>Reset this page</button></dd>
+		</dl>
+	</div>
+</section>
+
+<section class="wrap" id="mac">
+	<div class="intro">
+		<h2>Keep your <br>Mac habits</h2>
+		<p>Two extras for anyone used to a Mac. Both are off until you choose them, and both stop when you turn DockBar off.</p>
+	</div>
+	<div class="pair">
+		<div>
+			<h3>Alt works like Command</h3>
+			<p>Choose Mac Keyboard Shortcuts in the Apple menu. Alt+Tab and your other Alt shortcuts stay as they are.</p>
+			<table class="shortcuts">
+				<tr><th scope="row"><kbd>Alt</kbd><kbd>C</kbd></th><td>Copy, even in a terminal</td></tr>
+				<tr><th scope="row"><kbd>Alt</kbd><kbd>V</kbd></th><td>Paste</td></tr>
+				<tr><th scope="row"><kbd>Alt</kbd><kbd>Q</kbd></th><td>Quit the app</td></tr>
+				<tr><th scope="row"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>Z</kbd></th><td>Redo</td></tr>
+				<tr><th scope="row"><kbd>Alt</kbd><kbd><svg viewBox="0 0 14 10" role="img" aria-label="Left arrow"><path d="M13 5H1.500M5.200 1.200 1.500 5l3.700 3.800"/></svg></kbd></th><td>Go to the start of the line</td></tr>
+				<tr><th scope="row"><kbd>Alt</kbd><kbd>Backspace</kbd></th><td>Delete to the start of the line</td></tr>
+			</table>
+			<p class="more"><a href="https://github.com/rixcy/DockBar#mac-keyboard-shortcuts">All the shortcuts</a></p>
+		</div>
+		<div>
+			<h3>A Mac arrow, in three sizes</h3>
+			<p>Right-click the dock’s divider to choose one.<span class="mouse"> Point at a size to try it here.</span></p>
+			<svg class="parts" aria-hidden="true"><symbol id="arrow" viewBox="0 0 32 32"><path d="M2.500 2.500v19l5-4.700 4 9.200 4-1.700-4-9h7Z" fill="#000" stroke="#fff" stroke-width="2.600" stroke-linejoin="round" paint-order="stroke"/></symbol></svg>
+			<ul class="arrows">
+				<li><svg aria-hidden="true"><use href="#arrow"/></svg>Mac</li>
+				<li><svg aria-hidden="true"><use href="#arrow"/></svg>Large</li>
+				<li><svg aria-hidden="true"><use href="#arrow"/></svg>Extra large</li>
+			</ul>
+		</div>
+	</div>
+</section>
+
+<section class="wrap" id="taskbar">
+	<div class="switch">
+		<div>
+			<h2>Your taskbar is one shortcut away</h2>
+			<p class="keys"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>F12</kbd></p>
+			<p>Press it to turn DockBar off, and press it again to turn it back on.</p>
+			<button class="button" type="button" data-toggle-dockbar>Turn it off on this page</button>
+		</div>
+		<dl>
+			<dt>If it crashes</dt><dd>A small helper notices and puts the taskbar back, even if you end DockBar in Task Manager.</dd>
+			<dt>If you restart</dt><dd>DockBar stays how you left it, on or off.</dd>
+			<dt>If you change your mind</dt><dd>Uninstall it from Settings &gt; Apps, like any other app. The taskbar returns and DockBar’s settings are deleted.</dd>
+		</dl>
+	</div>
+</section>
+
+<section class="wrap" id="install">
+	<div class="intro">
+		<h2>How to install it</h2>
+		<p>DockBar never goes online and never asks for admin rights. Windows will still warn you the first time, so here’s what to expect.</p>
+	</div>
+	<ol class="steps">
+		<li><h3>Download and open it</h3><p><a href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">DockBar.exe</a> is a single file. Your browser may ask whether you want to keep it.</p></li>
+		<li class="warn">
+			<h3>Let Windows run it</h3>
+			<p>DockBar has no paid signing certificate, so Windows doesn’t recognise it. If you’re happy to trust it, choose <b>More info</b>, then <b>Run anyway</b>.</p>
+			<div class="smart" role="img" aria-label="The Windows warning, with More info and then Run anyway marked"><strong>Windows protected your PC</strong><span>Microsoft Defender SmartScreen prevented an unrecognized app from starting.</span><u>More info</u><i>Run anyway</i></div>
+		</li>
+		<li><h3>Choose OK</h3><p>Your dock and menu bar appear, with the Settings window open. From then on, DockBar starts with Windows.</p></li>
+	</ol>
+	<p class="after">If Smart App Control is on, Windows may block DockBar without offering a way round it. If you’d rather not run a download, you can <a href="https://github.com/rixcy/DockBar#build-it-yourself">build it yourself</a> from the source.</p>
+</section>
+
+<section class="wrap" id="questions">
+	<h2>Questions</h2>
+	<dl class="faq">
+		<div><dt>Does it change anything else on my PC?</dt><dd>No. It hides the taskbar, adds the dock and menu bar, and starts with Windows. Your windows, wallpaper and files stay as they are.</dd></div>
+		<div><dt>Where did my other tray icons go?</dt><dd>They’re behind the small arrow near the right end of the menu bar. If one is missing, restart its app, because a few apps only announce their icon when they start.</dd></div>
+		<div><dt>Does it get in the way of games and films?</dt><dd>No. The dock and menu bar hide while an app fills the screen.</dd></div>
+		<div><dt>Does it work with more than one monitor?</dt><dd>Yes. Each monitor gets a menu bar, and you choose which one has the dock.</dd></div>
+		<div><dt>Does it collect anything about me?</dt><dd>No. DockBar makes no network connections at all. The optional Mac shortcuts look for Alt combinations, and don’t record what you type.</dd></div>
+		<div id="uninstall"><dt>How do I uninstall it?</dt><dd>Go to Settings &gt; Apps &gt; Installed apps, find DockBar and choose Uninstall. The taskbar comes straight back.</dd></div>
+	</dl>
+</section>
+</main>
+
+<footer>
+	<div class="wrap">
+		<img class="logo" src="img/logo-white.svg" alt="DockBar" width="238" height="28">
+		<a class="button" href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe">Download for Windows 11</a>
+		<p class="links"><a href="https://github.com/rixcy/DockBar">Source on GitHub</a> <a href="https://github.com/rixcy/DockBar/issues">Report a problem</a> <a href="https://github.com/rixcy/DockBar/blob/main/LICENSE">MIT licence</a></p>
+		<p class="legal">DockBar isn’t made by or connected with Apple or Microsoft. Apple and Mac are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+	</div>
+</footer>
+
+<nav class="dock live" aria-label="Dock">
+	<div class="panel"></div>
+	<ul>
+		<li><a href="#top" data-name="Top of the page"><img src="icons/launchpad.svg" alt="Top of the page"></a></li>
+		<li><a href="#install" data-name="Install"><img src="icons/files.svg" alt="Install"></a></li>
+		<li><a href="https://github.com/rixcy/DockBar" data-name="Source on GitHub"><img src="icons/browser.svg" alt="Source on GitHub"></a></li>
+		<li><button type="button" data-toggle-theme data-name="Day or night"><img src="icons/photos.svg" alt="Day or night"></button></li>
+		<li><a href="#questions" data-name="Questions"><img src="icons/notes.svg" alt="Questions"></a></li>
+		<li><a href="https://github.com/rixcy/DockBar#build-it-yourself" data-name="Build it yourself"><img src="icons/terminal.svg" alt="Build it yourself"></a></li>
+		<li><a href="#settings" data-name="Settings"><img src="icons/settings.svg" alt="Settings"></a></li>
+		<li class="sep" aria-hidden="true"></li>
+		<li><a href="#uninstall" data-name="Uninstalling"><img class="loose" src="icons/bin.svg" alt="Uninstalling"></a></li>
+	</ul>
+	<span class="tip" aria-hidden="true"></span>
+</nav>
+
+<div class="taskbar" inert>
+	<div class="pins" aria-hidden="true">
+		<svg viewBox="0 0 24 24" fill="#0f6fd6"><rect x="2.500" y="2.500" width="8.500" height="8.500" rx="2"/><rect x="13" y="2.500" width="8.500" height="8.500" rx="2"/><rect x="2.500" y="13" width="8.500" height="8.500" rx="2"/><rect x="13" y="13" width="8.500" height="8.500" rx="2"/></svg>
+		<img src="icons/files.svg" alt=""><img src="icons/browser.svg" alt=""><img src="icons/photos.svg" alt=""><img src="icons/notes.svg" alt=""><img src="icons/terminal.svg" alt="">
+	</div>
+	<button type="button" data-toggle-dockbar><img src="img/icon-64.png" alt="" width="20" height="20">DockBar is off. Turn it on</button>
+	<time aria-hidden="true"></time>
+</div>
+
+<script src="dockbar.js"></script>
+</body>
+</html>

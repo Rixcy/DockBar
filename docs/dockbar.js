@@ -1,0 +1,328 @@
+// This page runs its own small DockBar. The dock's sizes, springs and bounce are those of src/dock.cpp.
+const $ = (s, el = document) => el.querySelector(s)
+const $$ = (s, el = document) => [...el.querySelectorAll(s)]
+const root = document.documentElement
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi)
+const REPO = 'https://github.com/rixcy/DockBar'
+
+const SIZE = 58, ZOOM = 96, REACH = 3.2, SEP = .28, PAD = 8
+const F = $('.window').elements // the working Settings window holds every choice
+
+// ---------- Dock ----------
+class Dock {
+	constructor(el) {
+		this.el = el
+		this.panel = $('.panel', el)
+		this.tip = $('.tip', el)
+		this.items = $$('li', el).map(li => ({ li, icon: li.firstElementChild, sep: li.classList.contains('sep'), x: 0, w: 0, bounce: 0 }))
+		this.mag = this.hide = this.mouse = 0
+		this.edge = 'bottom'
+		this.fit()
+	}
+	get side() { return this.edge !== 'bottom' }
+	get length() { return this.side ? this.el.clientHeight : this.el.clientWidth }
+	fit() {
+		this.shown = this.items.filter(i => i.li.getClientRects().length)
+		const units = this.shown.reduce((n, i) => n + (i.sep ? SEP : 1), 0), room = this.length, still = this.el.dataset.at
+		// The specimen fills its frame. The live dock is the size chosen in Settings, and only shrinks when the screen is small.
+		const c = this.cell = Math.floor(still ? Math.min(room * .88 / (units + 2.2), 84) : Math.min(F.size.value, room * .9 / units))
+		this.big = still ? c * ZOOM / SIZE : Math.max(F.zoom.value, c)
+		this.total = units * c
+		const r = REACH * c, k = 2 * (this.big - c) / (c + 2 * r / Math.PI * Math.sin(Math.PI * c / (2 * r)))
+		this.pull = still || F.magnify.checked ? Math.min(k, Math.max(room - this.total - 3 * PAD, 0) / r) : 0 // never longer than the screen
+		this.el.style.setProperty('--cell', c + 'px')
+		this.el.style.setProperty('--big', this.big + 'px')
+	}
+	// The dock stretches like a rubber band around the pointer, so the spot under the pointer stays put.
+	layout() {
+		const start = (this.length - this.total) / 2, u = clamp(this.mouse - start, 0, this.total), r = REACH * this.cell, k = this.pull * this.mag / 2
+		const place = e => { const d = e - u; return start + e + k * (Math.abs(d) < r ? d + r / Math.PI * Math.sin(Math.PI * d / r) : Math.sign(d) * r) }
+		let at = 0
+		for (const i of this.shown) {
+			i.x = place(at)
+			at += this.cell * (i.sep ? SEP : 1)
+			i.w = place(at) - i.x
+		}
+		this.left = place(0) - PAD
+		this.right = place(this.total) + PAD
+	}
+	draw(now) {
+		this.layout()
+		const down = this.hide * (this.cell + 23), { side } = this
+		const move = (x, up) => side ? `translate(${this.edge === 'left' ? up : -up}px, ${x}px)` : `translate(${x}px, ${-up}px)` // along the dock, and away from its edge
+		this.panel.style[side ? 'height' : 'width'] = this.right - this.left + 'px'
+		this.panel.style[side ? 'width' : 'height'] = ''
+		this.panel.style.transform = move(this.left, -down)
+		for (const i of this.shown) {
+			const t = i.bounce ? (now - i.bounce) / 620 % 1 : 0
+			i.up = 4 * t * (1 - t) * this.cell * .42
+			i.li.style.transform = move(i.x + i.w / 2, -down)
+			if (!i.sep) i.icon.style.transform = `${move(0, i.up)} scale(${i.w / this.big})`
+		}
+		const name = this.hot && this.hot.icon.dataset.name
+		const show = name && this.mag > .3 && this.hide < .5
+		this.tip.style.opacity = show ? 1 : 0
+		if (show) {
+			if (this.tip.textContent !== name) this.tip.textContent = name
+			const half = (side ? this.tip.offsetHeight : this.tip.offsetWidth) / 2, last = this.length - half - 6
+			const x = clamp(this.hot.x + this.hot.w / 2, half + 6, Math.max(last, half + 6))
+			this.tip.style.transform = move(x - half, this.hot.w * .92 + 10 + this.hot.up - down)
+		}
+	}
+}
+
+for (const el of $$('.still')) {
+	const dock = new Dock(el), notes = $$('.callouts li', el.closest('.specimen'))
+	const find = name => dock.items.find(i => !i.sep && $('img', i.li).src.includes(`/${name}.svg`))
+	const place = () => {
+		dock.fit()
+		dock.mag = 0
+		dock.layout()
+		dock.hot = find(el.dataset.at)
+		dock.mouse = dock.hot.x + dock.hot.w / 2
+		dock.mag = 1
+		dock.draw(0)
+		const wide = el.clientWidth
+		for (const li of notes) {
+			const i = find(li.dataset.for), x = i.x + i.w / 2, w = li.offsetWidth, left = clamp(x - w / 2, 0, wide - w)
+			li.style.left = left + 'px'
+			li.style.setProperty('--x', x - left + 'px')
+		}
+	}
+	place()
+	new ResizeObserver(place).observe(el)
+	document.fonts?.ready.then(place)
+}
+
+const live = new Dock($('.live'))
+const pointer = { x: 0, y: -1, mouse: false }
+let running = false, last = 0, leftAt = 0, sweep = 0, preview = false, focused = null
+
+function wake() {
+	if (running) return
+	running = true
+	last = performance.now()
+	requestAnimationFrame(tick)
+}
+function tick(now) {
+	const dt = Math.min((now - last) / 1000, .05), d = live, box = d.el.getBoundingClientRect()
+	last = now
+	const approach = (v, to, rate) => { v += (to - v) * (1 - Math.exp(-rate * dt)); return Math.abs(v - to) < .004 ? to : v }
+	const x = d.side ? pointer.y - box.top : pointer.x - box.left
+	const up = d.side ? d.edge === 'left' ? pointer.x - box.left : box.right - pointer.x : box.bottom - pointer.y
+	const at = pointer.mouse && !sweep && x >= d.left && x < d.right ? d.shown.find(i => x >= i.x && x < i.x + i.w) : null
+	const reach = Math.max(d.cell + 9, at && d.mag > .1 ? at.w + 4 : 0)
+	const was = d.over
+	d.over = pointer.mouse && !sweep && !preview && x >= d.left && x < d.right && up >= -8 && up <= reach && d.hide < .9
+	if (was && !d.over) leftAt = now
+	let aim = 0
+	if (sweep) { // once, as the page opens: a wave along the dock, to show that it's live
+		const t = (now - sweep) / 1500
+		d.mouse = d.left + (d.right - d.left) * t
+		aim = t < .8 ? .9 : 0
+		if (t >= 1 || pointer.mouse && up < 120) sweep = 0
+	} else if (preview) { d.mouse = d.length / 2; d.hot = null; aim = 1 } // shows the size being chosen
+	else if (d.over) { d.mouse = x; d.hot = at || d.hot; aim = 1 }
+	else if (focused) { d.hot = focused; d.mouse = focused.x + focused.w / 2; aim = 1 }
+	d.mag = approach(d.mag, aim, 18)
+	if (!d.mag) d.hot = null
+	const edge = pointer.mouse && up < -2, hides = F.hide.checked
+	d.hide = approach(d.hide, hides && !d.over && !edge && !focused && !preview && now - leftAt > 350 ? 1 : 0, 14)
+	for (const i of d.shown) if (i.bounce && now - i.bounce > 1240) i.bounce = 0
+	d.draw(now)
+	const still = !sweep && (d.mag === 0 || d.mag === 1) && (d.hide === 0 || d.hide === 1) && !d.shown.some(i => i.bounce) && !(hides && !d.hide)
+	running = !still
+	if (running) requestAnimationFrame(tick)
+}
+addEventListener('pointermove', e => { Object.assign(pointer, { x: e.clientX, y: e.clientY, mouse: e.pointerType !== 'touch' }); wake() })
+root.addEventListener('pointerleave', () => { pointer.y = -1; pointer.mouse = false; wake() })
+for (const i of live.items) if (!i.sep) {
+	i.icon.addEventListener('click', () => { if (!calm.matches && F.bounce.checked) i.bounce = performance.now(); wake() })
+	i.icon.addEventListener('focus', () => { focused = i.icon.matches(':focus-visible') ? i : null; wake() })
+	i.icon.addEventListener('blur', () => { focused = null; wake() })
+}
+if (!calm.matches) setTimeout(() => { sweep = performance.now(); wake() }, 700)
+
+// A dot marks the part of the page you're in, as it marks an open app.
+const spy = new IntersectionObserver(list => {
+	for (const e of list) for (const i of live.items) if (!i.sep && i.icon.hash === '#' + e.target.id) i.li.classList.toggle('open', e.isIntersecting)
+}, { rootMargin: '-45% 0px -45%' })
+for (const i of live.items) if (i.icon?.hash && i.icon.host === location.host) spy.observe($(i.icon.hash))
+
+// Glass over the hills, solid over text, with writing to suit how bright the result is, as src/menubar.cpp and src/dock.cpp do.
+const BEHIND = { // the wallpaper's colours along the top and bottom of a wide window, and the page's own
+	light: { sky: [151, 196, 240], hills: [105, 183, 70], paper: [238, 244, 245] },
+	dark: { sky: [8, 29, 56], hills: [30, 85, 85], paper: [12, 26, 37] },
+}
+const mix = (under, over, a) => under.map((v, i) => v * (1 - a) + over[i] * a)
+const bright = ([r, g, b]) => (.299 * r + .587 * g + .114 * b) / 255
+const linear = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4
+const againstWhite = ([r, g, b]) => 1.05 / (.2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b) + .05) // WCAG contrast
+let tint = [250, 250, 250]
+function backdrop() {
+	const hero = $('.hero').getBoundingClientRect(), footer = $('footer').getBoundingClientRect(), page = BEHIND[root.dataset.theme]
+	const over = (y, part) => footer.top <= y ? BEHIND.dark[part] : page[hero.bottom < y ? 'paper' : part]
+	const top = over(28, 'sky'), low = over(innerHeight - 40, 'hills')
+	const above = top === page.paper && !touched.has('barClear'), below = low === page.paper && !touched.has('dockClear')
+	// With the automatic theme, the bar's glass goes light or dark to suit what's behind it.
+	const bar = F.look.value !== 'auto' ? tint : bright(top) < .6 ? [28, 28, 30] : [250, 250, 250]
+	let barAlpha = above ? .95 : 1 - F.barClear.value / 100
+	const white = bright(mix(top, bar, barAlpha)) < .6
+	// Until you choose how clear the bar is, white writing gets as much colour behind it as it needs.
+	while (white && !touched.has('barClear') && barAlpha < .9 && againstWhite(mix(top, bar, barAlpha)) < 4.6) barAlpha += .02
+	const dockAlpha = below ? .95 : 1 - F.dockClear.value / 100, dark = bright(mix(low, tint, dockAlpha)) <= .52
+	root.classList.toggle('text-above', above)
+	root.classList.toggle('text-below', below)
+	const wear = (el, colours) => { for (const name in colours) el.style.setProperty('--' + name, colours[name]) }
+	wear($('.menubar'), { 'bar-tint': bar.join(' '), 'bar-alpha': barAlpha, 'bar-ink': white ? '#fff' : '#0c2233', lift: white ? '255 255 255' : '0 0 0' })
+	wear(live.el, { 'dock-alpha': dockAlpha, dot: dark ? 'rgb(255 255 255 / .86)' : 'rgb(20 20 24 / .78)', divider: `rgb(${dark ? '255 255 255' : '0 0 0'} / .26)`, rim: `rgb(255 255 255 / ${dark ? .2 : .47})` })
+}
+addEventListener('scroll', backdrop, { passive: true })
+
+// ---------- On, off and theme ----------
+function toggle() {
+	const off = root.classList.toggle('off')
+	$('.taskbar').inert = !off
+	$('.menubar').inert = $('.live').inert = off
+	$('#taskbar [data-toggle-dockbar]').textContent = off ? 'Turn it back on' : 'Turn it off on this page'
+}
+function theme(name) {
+	root.dataset.theme = localStorage.theme = name
+	apply()
+}
+for (const b of $$('[data-toggle-dockbar]')) b.addEventListener('click', toggle)
+$('[data-toggle-theme]').addEventListener('click', () => theme(root.dataset.theme === 'dark' ? 'light' : 'dark'))
+addEventListener('keydown', e => { if (e.ctrlKey && e.altKey && e.key === 'F12') { e.preventDefault(); toggle() } })
+
+// ---------- Menu bar ----------
+const go = (text, hash) => ({ text, href: hash })
+const MENUS = {
+	File: [{ text: 'Download DockBar', href: REPO + '/releases/latest/download/DockBar.exe' }, { text: 'Source on GitHub', href: REPO }, null,
+		{ text: 'Print…', key: 'Ctrl+P', run: () => print() }],
+	Edit: [{ text: 'Copy Link to This Page', run: () => navigator.clipboard?.writeText(location.href.split('#')[0]) }],
+	View: [{ text: 'Day', on: () => root.dataset.theme === 'light', run: () => theme('light') }, { text: 'Night', on: () => root.dataset.theme === 'dark', run: () => theme('dark') }, null,
+		{ text: 'Magnification', on: () => F.magnify.checked, run: () => F.magnify.click() },
+		{ text: 'Automatically Hide the Dock', on: () => F.hide.checked, run: () => F.hide.click() }, null,
+		...['Left', 'Bottom', 'Right'].map((name, i) => ({ text: 'Position on ' + name, on: () => F.edge[i].checked, run: () => F.edge[i].click() })), null,
+		go('DockBar Settings…', '#settings'), { text: 'Turn Off DockBar', key: 'Ctrl+Alt+F12', run: toggle }],
+	Window: [go('Top', '#top'), go('The Dock', '#dock'), go('The Menu Bar', '#menu-bar'), go('Settings', '#settings'), go('Mac Habits', '#mac'), go('Getting the Taskbar Back', '#taskbar'), go('Installing', '#install'), go('Questions', '#questions')],
+	Help: [go('Questions', '#questions'), go('Uninstalling', '#uninstall'), null, { text: 'Report a Problem…', href: REPO + '/issues' }],
+}
+const bar = $('.menubar nav')
+let open = null
+function shut(refocus) {
+	if (!open) return
+	open.menu.remove()
+	open.title.setAttribute('aria-expanded', 'false')
+	if (refocus) open.title.focus()
+	open = null
+}
+function show(title, focus) {
+	shut()
+	const menu = document.createElement('ul')
+	menu.className = 'menu'
+	menu.setAttribute('role', 'menu')
+	menu.setAttribute('aria-label', title.textContent)
+	for (const m of MENUS[title.textContent]) {
+		const li = menu.appendChild(document.createElement('li'))
+		if (!m) { li.className = 'sep'; li.setAttribute('role', 'separator'); continue }
+		li.setAttribute('role', 'none')
+		const item = li.appendChild(document.createElement(m.href ? 'a' : 'button'))
+		item.append(m.text)
+		item.setAttribute('role', m.on ? 'menuitemcheckbox' : 'menuitem')
+		if (m.on) item.setAttribute('aria-checked', m.on())
+		if (m.href) item.href = m.href
+		if (m.key) item.appendChild(document.createElement('kbd')).textContent = m.key
+		item.tabIndex = -1
+		item.addEventListener('click', () => { shut(!m.href); m.run?.() })
+	}
+	title.after(menu)
+	menu.style.left = title.getBoundingClientRect().left + 'px'
+	title.setAttribute('aria-expanded', 'true')
+	open = { title, menu }
+	if (focus) $('a, button', menu).focus()
+}
+for (const text of Object.keys(MENUS)) {
+	const title = bar.appendChild(document.createElement('button'))
+	title.type = 'button'
+	title.textContent = text
+	title.setAttribute('aria-haspopup', 'menu')
+	title.setAttribute('aria-expanded', 'false')
+	title.addEventListener('pointerdown', e => { if (e.button) return; e.preventDefault(); open?.title === title ? shut() : show(title) })
+	title.addEventListener('pointerenter', () => { if (open && open.title !== title) show(title) }) // slide between open menus
+	title.addEventListener('click', e => { if (!e.detail) show(title, true) }) // Enter and Space
+}
+bar.addEventListener('keydown', e => {
+	const titles = $$(':scope > button', bar), at = titles.indexOf(open?.title ?? document.activeElement)
+	const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
+	if (step) {
+		const next = titles[(at + step + titles.length) % titles.length]
+		open ? show(next, true) : next.focus()
+	} else if (open && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+		const all = $$('a, button', open.menu), i = all.indexOf(document.activeElement)
+		all[{ ArrowDown: (i + 1) % all.length, ArrowUp: (i - 1 + all.length) % all.length, Home: 0, End: all.length - 1 }[e.key]].focus()
+	} else if (e.key === 'ArrowDown') show(titles[at], true)
+	else if (e.key === 'Escape') shut(true)
+	else { if (e.key === 'Tab') shut(); return }
+	e.preventDefault()
+})
+addEventListener('pointerdown', e => { if (!bar.contains(e.target)) shut() })
+addEventListener('scroll', () => shut(), { passive: true })
+
+// ---------- Clock, in the order the visitor's country writes dates, as DockBar does ----------
+let ticking
+function clock() {
+	const now = new Date(), part = o => now.toLocaleDateString([], o), hour12 = { 12: true, 24: false }[F.clock.value], seconds = F.seconds.checked
+	const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: seconds ? '2-digit' : undefined, hour12 })
+	const day = part({ day: 'numeric' }), month = part({ month: 'short' }), dayFirst = /^\D*13/.test(new Date(2026, 10, 13).toLocaleDateString())
+	const date = `${part({ weekday: 'short' })} ${dayFirst ? `${day} ${month}` : `${month} ${day}`}  `
+	$('.status time').textContent = (F.date.checked ? date : '') + time
+	$('.taskbar time').textContent = `${now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}\n${now.toLocaleDateString()}`
+	clearTimeout(ticking)
+	const every = seconds ? 1000 : 60000
+	ticking = setTimeout(clock, every - now % every)
+}
+
+// ---------- Settings: a working copy of DockBar's own window ----------
+const touched = new Set() // once you choose a transparency, you see it over text as well
+function apply(sliding) {
+	const look = F.look.value
+	$('.window').dataset.page = F.page.value
+	root.dataset.look = look
+	root.dataset.tone = look === 'auto' ? root.dataset.theme : look === 'light' || look === 'rose' ? 'light' : 'dark'
+	tint = getComputedStyle(root).getPropertyValue('--tint').trim().split(' ').map(Number)
+	root.classList.toggle('no-bar', !F.bar.checked)
+	root.classList.toggle('no-dots', !F.dots.checked)
+	for (const name of ['sound', 'net', 'search', 'quick']) $('.status .' + name).style.display = F[name].checked ? '' : 'none'
+	$('.menubar nav').hidden = !F.menus.checked
+	for (const range of $$('[type=range]', $('.window'))) range.style.setProperty('--at', (range.value - range.min) / (range.max - range.min) * 100 + '%')
+	F.zoom.disabled = !F.magnify.checked
+	const edge = innerWidth > 760 ? F.edge.value : 'bottom' // a phone has no room beside the text
+	if (edge !== live.edge) {
+		live.edge = live.el.dataset.edge = root.dataset.edge = edge
+		live.mag = 0
+	}
+	live.fit()
+	if (!sliding) root.style.setProperty('--strip', (live.side ? live.cell + 4 : 0) + 'px') // the page makes room once you let go, as other windows do
+	leftAt = performance.now()
+	backdrop()
+	clock()
+	wake()
+}
+$('.window').addEventListener('input', e => {
+	if (e.target.name.endsWith('Clear')) touched.add(e.target.name)
+	preview = e.target.name === 'zoom'
+	apply(e.target.type === 'range')
+})
+$('.window').addEventListener('change', () => { preview = false; apply() })
+$('.window').addEventListener('submit', e => e.preventDefault())
+$('[data-reset]').addEventListener('click', () => {
+	const page = F.page.value
+	$('.window').reset()
+	F.page.value = page
+	touched.clear()
+	apply()
+})
+addEventListener('resize', () => apply())
+apply()
