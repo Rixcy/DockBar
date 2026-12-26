@@ -77,11 +77,26 @@ Click the magnifying glass on the menu bar, or press **Alt+Space** with [Mac Key
 on. This takes the place of the usual Alt+Space window menu. **Right-click** the magnifying glass or press **Win+S**
 for Windows Search.
 
-Type part of a name. Try `vsc` for Visual Studio Code, `notpead` for Notepad, `pdf budget` for **Budget 2026.pdf** or
-`volume` for Sound settings. To narrow the results, start with `app:`, `window:`, `file:`, `folder:` or `settings:`.
+Start typing straight away or pick a shortcut. Use **↑** and **↓** to choose a result, **Enter** to use it and
+**Esc** to go back to your app.
 
-Use **↑** and **↓** to choose a result. **Enter** opens it or switches to that window. **Ctrl+Enter** shows a file or
-folder in File Explorer. **Esc** closes Spotlight and takes you back to your app.
+| Try | What it does |
+| --- | --- |
+| `vsc`, `notpead`, `volume` | Find Visual Studio Code, Notepad or Sound settings. Narrow a search with `app:`, `window:`, `folder:` or `settings:`. |
+| `pdf budget` | Find **Budget 2026.pdf**. **Ctrl+F** limits the search to files, like `file:pdf budget`. **Ctrl+Enter** shows the item in Explorer and **Ctrl+Shift+C** copies its path. |
+| `;log` | Search saved snippets by name or text. **Ctrl+E** opens the selected snippet to edit or delete it. |
+| `15% of (80 + 20)` | Calculate as you type. Try `2^8` or start with `=` to stay in the calculator. |
+| `? c++ string view` | Search the web in your default browser. Only **Enter** or a click sends the search. |
+| `minimize` | **Minimize Others** keeps the current app's windows in place and minimises every other app. |
+| `show desktop` | Show the desktop or bring your windows back, like **Win+D**. |
+| `>` | Browse commands, including **Left Half**, **Right Half**, **Clipboard History**, **Emoji & Symbols** and **Take Screenshot**. |
+
+For snippets and calculator answers, **Enter** copies the text. **Ctrl+Enter** also pastes it into the app you came from.
+To save a snippet, press **Ctrl+N**, give it a name, press **Tab**, type or paste the text and press **Ctrl+Enter**.
+DockBar stores snippets as plain text in your Windows user settings. Don't save passwords or API keys there.
+
+Web searches use the browser's search engine in Chrome, Edge, Brave, Vivaldi, Chromium and Firefox. If DockBar can't
+identify one of those browsers, it opens DuckDuckGo in your default browser.
 
 DockBar searches your pins, open windows, Start menu, Store apps and common settings. It indexes up to 100,000 local
 file and folder names in your user folder, including Desktop, Documents and Downloads. It skips hidden and online-only
