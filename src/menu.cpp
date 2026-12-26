@@ -7,7 +7,7 @@ static struct Menu {
     vector<G::RectF> rects;
     std::function<void()> onClose;
     Surface surf;
-    float s = 1, wide = 0, indent = 0;
+    float s = 1, wide = 0, indent = 0, labelSize = 13;
     int hot = -1, x = 0, y = 0, margin = 0;
     bool hotPin = false;        // the pointer is on that row's pin
     POINT anchor{};
@@ -37,12 +37,12 @@ static void drawPin(G::Graphics& g, float cx, float cy, float s, G::Color c, boo
     g.DrawLine(&pen, P(0, 1.4f), P(0, 6));
 }
 
-static void render() {
+static void render(Menu& menu = M) {
     bool dark = uiDark();
     Palette pal = palette();
-    float s = M.s, w = (float)M.surf.w, h = (float)M.surf.h, mg = (float)M.margin;
-    M.surf.clear();
-    auto g = M.surf.gfx();
+    float s = menu.s, w = (float)menu.surf.w, h = (float)menu.surf.h, mg = (float)menu.margin;
+    menu.surf.clear();
+    auto g = menu.surf.gfx();
     G::RectF box(mg, mg, w - 2 * mg, h - 2 * mg);
     // Soft shadow: stacked translucent outlines, cheap and smooth.
     for (int i = (int)mg; i > 0; i -= 1) {
@@ -61,15 +61,15 @@ static void render() {
     g->FillPath(&bg, &p);
     G::Pen edge(dark ? G::Color(60, 255, 255, 255) : G::Color(48, 0, 0, 0), 1);
     g->DrawPath(&edge, &p);
-    for (size_t i = 0; i < M.items.size(); i++) {
-        auto& it = M.items[i];
-        G::RectF r = M.rects[i];
+    for (size_t i = 0; i < menu.items.size(); i++) {
+        auto& it = menu.items[i];
+        G::RectF r = menu.rects[i];
         if (it.sep) {
             G::SolidBrush b(dark ? G::Color(46, 255, 255, 255) : G::Color(36, 0, 0, 0));
             g->FillRectangle(&b, r.X + 10 * s, r.Y + r.Height / 2, r.Width - 20 * s, max(1.f, s));
             continue;
         }
-        bool hot = (int)i == M.hot && it.enabled;
+        bool hot = (int)i == menu.hot && it.enabled;
         if (hot) {
             G::GraphicsPath hp;
             roundRect(hp, r, 5 * s);
@@ -86,14 +86,23 @@ static void render() {
             g->DrawLines(&pen, q, 3);
         }
         drawSmallIcon(*g, it.image, G::RectF(r.X + 9 * s, r.Y + (r.Height - 16 * s) / 2, 16 * s, 16 * s), c);
+        if (it.submenu) {
+            float x = r.GetRight() - 12 * s, y = r.Y + r.Height / 2;
+            G::PointF q[3] = {{x, y - 4 * s}, {x + 4 * s, y}, {x, y + 4 * s}};
+            G::Pen pen(c, 1.5f * s);
+            pen.SetLineJoin(G::LineJoinRound);
+            g->DrawLines(&pen, q, 3);
+            r.Width -= 14 * s;
+        }
         float kw = trailingWidth(it, s);
-        drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + M.indent, r.Y, r.Width - M.indent - 10 * s - kw, r.Height));
+        drawText(*g, it.text, it.bold ? F_BOLD : F_TEXT, menu.labelSize * s, c,
+                 G::RectF(r.X + menu.indent, r.Y, r.Width - menu.indent - 10 * s - kw, r.Height));
         if (it.preview) it.preview(*g, r);
         else if (!it.key.empty()) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
                          G::RectF(r.GetRight() - 10 * s - kw, r.Y, it.pin ? kw - PIN * s : kw, r.Height), G::StringAlignmentFar);
         if (it.pin) {
             float cx = r.GetRight() - 15 * s, cy = r.Y + r.Height / 2;
-            if (hot && M.hotPin) {
+            if (hot && menu.hotPin) {
                 G::GraphicsPath bp;
                 roundRect(bp, G::RectF(cx - 11 * s, cy - 11 * s, 22 * s, 22 * s), 5 * s);
                 G::SolidBrush b(G::Color(60, 255, 255, 255));
@@ -103,8 +112,141 @@ static void render() {
         }
     }
     g.reset();
-    M.surf.present(M.hwnd, M.x, M.y);
+    menu.surf.present(menu.hwnd, menu.x, menu.y);
 }
+
+// A tray app owns its popup, including keyboard navigation, submenus and the return value of
+// TrackPopupMenu. Paint over the native rows without taking a single click away from them.
+struct TrayPopup : Menu {
+    HWND popup;
+    HMENU native;
+    ~TrayPopup() { if (hwnd) DestroyWindow(hwnd); }
+};
+static struct {
+    DWORD pid = 0;
+    POINT click{};
+    double until = 0;
+    vector<std::unique_ptr<TrayPopup>> chain;
+} tray;
+
+void watchTrayMenu(DWORD pid, POINT click) {
+    closeMenu();
+    tray.pid = pid;
+    tray.click = click;
+    tray.until = nowSec() + .75;
+}
+
+// Fall back to the real menu if any row can't be read or matched to its on-screen hit area.
+static bool refresh(TrayPopup& m) {
+    RECT bounds;
+    if (!IsWindowVisible(m.popup) || !GetWindowRect(m.popup, &bounds)) return false;
+    int n = GetMenuItemCount(m.native);
+    if (n <= 0 || n > bounds.bottom - bounds.top) return false;
+    int pad = m.margin + (int)(4 * m.s + .5f); // cover the square corners inside the rounded background
+    int x = bounds.left - pad, y = bounds.top - pad;
+    int w = bounds.right - bounds.left + 2 * pad, h = bounds.bottom - bounds.top + 2 * pad;
+    bool changed = m.x != x || m.y != y || m.surf.w != w || m.surf.h != h || (int)m.items.size() != n;
+    m.items.resize(n);
+    m.rects.resize(n);
+    int hot = -1;
+    LONG bottom = bounds.top;
+    for (int i = 0; i < n; ++i) {
+        WCHAR label[512] = {};
+        MENUITEMINFOW info{sizeof info};
+        info.fMask = MIIM_STRING | MIIM_STATE | MIIM_FTYPE | MIIM_SUBMENU;
+        info.dwTypeData = label;
+        info.cch = ARRAYSIZE(label);
+        RECT r;
+        if (!GetMenuItemInfoW(m.native, i, TRUE, &info) ||
+            (info.fType & (MFT_OWNERDRAW | MFT_BITMAP | MFT_MENUBREAK | MFT_MENUBARBREAK | MFT_RIGHTORDER)) ||
+            !GetMenuItemRect(nullptr, m.native, i, &r) || IsRectEmpty(&r) || r.top < bottom || r.bottom > bounds.bottom ||
+            r.left < bounds.left || r.right > bounds.right) return false;
+        bottom = r.bottom;
+        G::RectF row((float)(r.left - x), (float)(r.top - y), (float)(r.right - r.left), (float)(r.bottom - r.top));
+        MenuItem item;
+        item.sep = info.fType & MFT_SEPARATOR;
+        item.enabled = !(info.fState & MFS_DISABLED);
+        item.checked = info.fState & MFS_CHECKED;
+        item.bold = info.fState & MFS_DEFAULT;
+        item.submenu = info.hSubMenu;
+        if (info.fState & MFS_HILITE) hot = i;
+        if (!item.sep && info.cch >= ARRAYSIZE(label) - 1) return false;
+        for (auto p = label; *p; ++p) {
+            if (*p == L'\t') { item.key = p + 1; break; }
+            if (*p == L'&') {
+                if (p[1] != L'&') continue; // skip a mnemonic prefix
+                ++p; // && prints a single &
+            }
+            item.text += *p;
+        }
+        if (!item.sep && item.text.empty()) return false;
+        auto& old = m.items[i];
+        if (!m.rects[i].Equals(row) || item.text != old.text || item.key != old.key || item.sep != old.sep ||
+            item.enabled != old.enabled || item.checked != old.checked || item.bold != old.bold || item.submenu != old.submenu) {
+            changed = true;
+            old = std::move(item);
+            m.rects[i] = row;
+        }
+    }
+    if (!changed && m.hot == hot) return true;
+    if (changed) { // Windows picked the width using a different font. Keep the full command visible.
+        bool checks = std::any_of(m.items.begin(), m.items.end(), [](const MenuItem& i) { return i.checked; });
+        m.indent = (checks ? 20 : 10) * m.s;
+        m.labelSize = 13;
+        for (int i = 0; i < n; ++i) {
+            auto& it = m.items[i];
+            if (it.sep) continue;
+            float room = m.rects[i].Width - m.indent - (it.submenu ? 24 : 10) * m.s - trailingWidth(it, m.s);
+            m.labelSize = min(m.labelSize, 13 * room / textWidth(it.text, it.bold ? F_BOLD : F_TEXT, 13 * m.s));
+        }
+        if (m.labelSize < 11) return false;
+    }
+    m.hot = hot;
+    m.x = x;
+    m.y = y;
+    m.surf.ensure(w, h);
+    if (!m.surf.bits) return false;
+    if (!m.hwnd) {
+        m.hwnd = makeOverlay(L"DockBarTrayMenu", DefWindowProcW, nullptr);
+        if (!m.hwnd || !SetWindowLongPtrW(m.hwnd, GWL_EXSTYLE, GetWindowLongPtrW(m.hwnd, GWL_EXSTYLE) | WS_EX_TRANSPARENT)) return false;
+    }
+    render(m);
+    return true;
+}
+
+void trayMenuSeen(HWND popup) {
+    if (!tray.pid || (tray.chain.empty() && nowSec() > tray.until)) return;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(popup, &pid);
+    if (pid != tray.pid || (GetWindowLongPtrW(popup, GWL_EXSTYLE) & WS_EX_LAYOUTRTL)) return;
+    float s = dpiScale(MonitorFromWindow(popup, MONITOR_DEFAULTTONEAREST));
+    if (tray.chain.empty()) {
+        RECT r;
+        if (!GetWindowRect(popup, &r)) return;
+        InflateRect(&r, (int)(36 * s), (int)(36 * s));
+        if (!PtInRect(&r, tray.click)) return;
+    }
+    DWORD_PTR result = 0;
+    if (!SendMessageTimeoutW(popup, MN_GETHMENU, 0, 0, SMTO_BLOCK | SMTO_ABORTIFHUNG, 40, &result) || !result) return;
+    if (!tray.chain.empty()) { // only follow a submenu of a row we are already showing
+        size_t depth = tray.chain.size();
+        for (; depth; --depth) {
+            auto& items = tray.chain[depth - 1]->items;
+            if (std::any_of(items.begin(), items.end(), [&](const MenuItem& i) { return i.submenu == (HMENU)result; })) break;
+        }
+        if (!depth) return;
+        tray.chain.resize(depth);
+    }
+    auto m = std::make_unique<TrayPopup>();
+    m->popup = popup;
+    m->native = (HMENU)result;
+    m->s = s;
+    m->margin = (int)(16 * s);
+    if (!refresh(*m) || !SetTimer(gCtl, T_MENU, 15, nullptr)) return;
+    SetWindowPos(m->hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    tray.chain.push_back(std::move(m));
+}
+
 static int hit(LPARAM lp) {
     float x = (float)GET_X_LPARAM(lp), y = (float)GET_Y_LPARAM(lp);
     for (size_t i = 0; i < M.rects.size(); i++)
@@ -237,6 +379,8 @@ void updateMenu(vector<MenuItem> items) {
     render();
 }
 void closeMenu() {
+    tray.pid = 0;
+    if (!tray.chain.empty()) { tray.chain.clear(); KillTimer(gCtl, T_MENU); }
     if (!M.hwnd) return;
     HWND h = M.hwnd;
     M.hwnd = nullptr;
@@ -248,6 +392,11 @@ void closeMenu() {
     if (cb) cb();
 }
 void menuPoll() {
+    for (size_t i = 0; i < tray.chain.size(); ++i) {
+        if (refresh(*tray.chain[i])) continue;
+        if (i) tray.chain.resize(i); else closeMenu();
+        return;
+    }
     if (!M.hwnd) return;
     bool down = (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000;
     // The low bit reports a tap that started and ended between two polls.

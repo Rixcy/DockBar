@@ -98,7 +98,19 @@ static LRESULT CALLBACK sampleProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     };
     if (m == WM_CREATE || m == created) { add(); return 0; }
     switch (m) {
-    case ICON_MSG: sEvents.push_back(l); sWide.push_back(w); return 0;
+    case ICON_MSG:
+        sEvents.push_back(l);
+        sWide.push_back(w);
+        if (LOWORD(l) == WM_CONTEXTMENU) {
+            HMENU menu = CreatePopupMenu();
+            AppendMenuW(menu, MF_STRING, 1, L"&Open Sample");
+            AppendMenuW(menu, MF_CHECKED, 2, L"Start with Windows");
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            AppendMenuW(menu, MF_GRAYED, 3, L"Save && Close\tCtrl+S");
+            TrackPopupMenuEx(menu, TPM_RETURNCMD, GET_X_LPARAM(w), GET_Y_LPARAM(w), h, nullptr);
+            DestroyMenu(menu);
+        }
+        return 0;
     case ASK_EVENT: return w < sEvents.size() ? (l ? sWide[w] : sEvents[w]) : -1;
     case ASK_RESULT: return sAdded;
     case DO_MODIFY: { sTip = L"Second text"; NOTIFYICONDATAW n = nid(h); return Shell_NotifyIconW(NIM_MODIFY, &n); }
@@ -235,11 +247,23 @@ static int run() {
     ask(hBlue, DO_MODIFY);
     pump(200);
     check(rowOf(L"Second text") >= 0 && rowOf(L"Blue sample") < 0 && menuOpen(), "new text shows while the list is open");
+    auto checkPopup = [&] {
+        HWND popup = FindWindowW(L"#32768", nullptr);
+        if (popup) trayMenuSeen(popup); // normally called by the controller's window-show hook
+        HWND skin = FindWindowW(L"DockBarTrayMenu", nullptr);
+        check(IsWindowVisible(popup) && IsWindowVisible(skin) && (GetWindowLongPtrW(skin, GWL_EXSTYLE) & WS_EX_TRANSPARENT),
+              "the tray app keeps its native menu under a click-through DockBar menu");
+        ask(hWhite, WM_CANCELMODE);
+        pump(50);
+        menuPoll();
+        check(!IsWindowVisible(popup) && !IsWindow(skin), "the DockBar menu disappears with the app's popup");
+    };
     toRow(WM_RBUTTONUP, L"White sample");
     pump(200);
     check(!menuOpen(), "a right click closes the list");
     check((ask(hWhite, ASK_EVENT, 0) & 0xFFFF) == WM_RBUTTONDOWN && (ask(hWhite, ASK_EVENT, 2) & 0xFFFF) == WM_CONTEXTMENU && HIWORD(ask(hWhite, ASK_EVENT, 2)) == 7,
           "a right click reaches a version 4 program in its own format");
+    checkPopup();
     if (!ahk.empty()) {
         toBar(WM_LBUTTONDOWN, ax);
         menu = FindWindowW(L"DockBarMenu", nullptr);
@@ -275,6 +299,7 @@ static int run() {
     toBar(WM_RBUTTONUP, LOWORD(at) - br.left + 6);
     pump(100);
     check((ask(hWhite, ASK_EVENT, 5) & 0xFFFF) == WM_CONTEXTMENU, "an icon in the bar takes clicks too");
+    checkPopup();
 
     // Pinning from the list.
     auto pinRow = [&](const wchar_t* text) {

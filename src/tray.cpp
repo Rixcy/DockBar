@@ -349,8 +349,9 @@ void trayClick(const TrayIcon& t, bool right) {
     DWORD pid = 0;
     GetWindowThreadProcessId(t.hwnd, &pid);
     AllowSetForegroundWindow(pid); // so its window or menu can come to the front
-    POINT p;
+    POINT p{};
     GetCursorPos(&p);
+    if (right) watchTrayMenu(pid, p);
     auto send = [&](UINT msg) {
         bool v4 = t.version >= NOTIFYICON_VERSION_4;
         SendNotifyMessageW(t.hwnd, t.callback, v4 ? MAKEWPARAM(p.x, p.y) : t.uid, v4 ? MAKELPARAM(msg, t.uid) : msg);
