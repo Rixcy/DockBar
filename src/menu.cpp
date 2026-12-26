@@ -1,0 +1,174 @@
+// Mac-style pop-up menu. It never takes focus, so Copy and Paste still go to the user's app.
+#include "common.h"
+
+static struct Menu {
+    HWND hwnd = nullptr;
+    vector<MenuItem> items;
+    vector<G::RectF> rects;
+    std::function<void()> onClose;
+    Surface surf;
+    float s = 1;
+    int hot = -1, x = 0, y = 0, margin = 0;
+    bool wasDown = false, armed = false;
+    HWND fg = nullptr;
+} M;
+
+MenuItem menuSep() { MenuItem m; m.sep = true; return m; }
+bool menuOpen() { return M.hwnd != nullptr; }
+
+static void render() {
+    bool dark = darkTheme();
+    float s = M.s, w = (float)M.surf.w, h = (float)M.surf.h, mg = (float)M.margin;
+    M.surf.clear();
+    auto g = M.surf.gfx();
+    G::RectF box(mg, mg, w - 2 * mg, h - 2 * mg);
+    // Soft shadow: stacked translucent outlines, cheap and smooth.
+    for (int i = (int)mg; i > 0; i -= 1) {
+        G::RectF r = box;
+        r.Inflate((float)i, (float)i);
+        r.Y += mg * .25f;
+        float k = 1 - i / mg;
+        G::GraphicsPath p;
+        roundRect(p, r, 10 * s + i);
+        G::SolidBrush b(G::Color((BYTE)(1 + 5 * k * k / s), 0, 0, 0));
+        g->FillPath(&b, &p);
+    }
+    G::GraphicsPath p;
+    roundRect(p, box, 10 * s);
+    G::SolidBrush bg(dark ? G::Color(255, 44, 44, 47) : G::Color(255, 246, 246, 248));
+    g->FillPath(&bg, &p);
+    G::Pen edge(dark ? G::Color(60, 255, 255, 255) : G::Color(48, 0, 0, 0), 1);
+    g->DrawPath(&edge, &p);
+    G::Color text = dark ? G::Color(255, 245, 245, 247) : G::Color(255, 28, 28, 30), white(255, 255, 255, 255);
+    for (size_t i = 0; i < M.items.size(); i++) {
+        auto& it = M.items[i];
+        G::RectF r = M.rects[i];
+        if (it.sep) {
+            G::SolidBrush b(dark ? G::Color(46, 255, 255, 255) : G::Color(36, 0, 0, 0));
+            g->FillRectangle(&b, r.X + 10 * s, r.Y + r.Height / 2, r.Width - 20 * s, max(1.f, s));
+            continue;
+        }
+        bool hot = (int)i == M.hot && it.enabled;
+        if (hot) {
+            G::GraphicsPath hp;
+            roundRect(hp, r, 5 * s);
+            G::SolidBrush b(G::Color(255, 10, 122, 255));
+            g->FillPath(&b, &hp);
+        }
+        G::Color c = hot ? white : text;
+        if (!it.enabled) c = G::Color(100, c.GetR(), c.GetG(), c.GetB());
+        if (it.checked) {
+            G::Pen pen(c, 1.6f * s);
+            pen.SetStartCap(G::LineCapRound); pen.SetEndCap(G::LineCapRound); pen.SetLineJoin(G::LineJoinRound);
+            float cx = r.X + 6 * s, cy = r.Y + r.Height / 2;
+            G::PointF q[3] = {{cx, cy}, {cx + 3 * s, cy + 3.4f * s}, {cx + 8 * s, cy - 4 * s}};
+            g->DrawLines(&pen, q, 3);
+        }
+        float kw = it.key.empty() ? 0 : textWidth(it.key, F_TEXT, 13 * s) + 12 * s;
+        drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + 20 * s, r.Y, r.Width - 30 * s - kw, r.Height));
+        if (kw) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
+                         G::RectF(r.GetRight() - 10 * s - kw, r.Y, kw, r.Height), G::StringAlignmentFar);
+    }
+    g.reset();
+    M.surf.present(M.hwnd, M.x, M.y);
+}
+static int hit(LPARAM lp) {
+    float x = (float)GET_X_LPARAM(lp), y = (float)GET_Y_LPARAM(lp);
+    for (size_t i = 0; i < M.rects.size(); i++)
+        if (!M.items[i].sep && M.rects[i].Contains(x, y)) return (int)i;
+    return -1;
+}
+static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (h == M.hwnd) switch (m) {
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: {
+        TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
+        TrackMouseEvent(&t);
+        int i = hit(l);
+        if (i >= 0) M.armed = true;
+        if (i != M.hot) { M.hot = i; render(); }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        if (M.hot >= 0) { M.hot = -1; render(); }
+        return 0;
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP: {
+        int i = hit(l);
+        // A right-click that opened the menu must not also pick what appeared under the pointer.
+        if (i < 0 || !M.items[i].enabled || !M.armed) return 0;
+        auto fn = M.items[i].fn;
+        closeMenu();
+        if (fn) fn();
+        return 0;
+    }
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void openMenu(vector<MenuItem> items, POINT a, MenuPlace place, std::function<void()> onClose) {
+    closeMenu();
+    if (items.empty()) return;
+    HMONITOR mon = MonitorFromPoint(a, MONITOR_DEFAULTTONEAREST);
+    RECT mr = monInfo(mon).rcMonitor;
+    float s = M.s = dpiScale(mon);
+    float wide = 120 * s;
+    for (auto& it : items)
+        if (!it.sep) wide = max(wide, textWidth(it.text, F_TEXT, 13 * s) + (it.key.empty() ? 0 : textWidth(it.key, F_TEXT, 13 * s) + 34 * s));
+    wide = min(wide + 44 * s, 420 * s);
+    M.margin = (int)(16 * s);
+    float pad = 5 * s, y = M.margin + pad;
+    M.rects.clear();
+    for (auto& it : items) {
+        float rh = (it.sep ? 11 : 24) * s;
+        M.rects.push_back(G::RectF(M.margin + pad, y, wide - 2 * pad, rh));
+        y += rh;
+    }
+    int W = (int)(wide + 2 * M.margin + .5f), H = (int)(y + pad + M.margin + .5f);
+    M.items = std::move(items);
+    M.onClose = onClose;
+    M.hot = -1;
+    M.armed = false;
+    int cw = W - 2 * M.margin, ch = H - 2 * M.margin, gap = (int)(4 * s);
+    int x = place == MENU_BELOW ? a.x : a.x - cw / 2, ty = place == MENU_BELOW ? a.y : a.y - ch;
+    x = min(max(x, (int)mr.left + gap), (int)mr.right - cw - gap);
+    ty = min(max(ty, (int)mr.top + gap), (int)mr.bottom - ch - gap);
+    M.x = x - M.margin;
+    M.y = ty - M.margin;
+    M.hwnd = makeOverlay(L"DockBarMenu", proc, nullptr);
+    M.surf.ensure(W, H);
+    M.fg = GetForegroundWindow();
+    M.wasDown = true;
+    for (int k : {VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) GetAsyncKeyState(k); // forget earlier presses
+    render();
+    ShowWindow(M.hwnd, SW_SHOWNOACTIVATE);
+    SetWindowPos(M.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    SetTimer(gCtl, 9, 15, nullptr);
+}
+void closeMenu() {
+    if (!M.hwnd) return;
+    HWND h = M.hwnd;
+    M.hwnd = nullptr;
+    KillTimer(gCtl, 9);
+    DestroyWindow(h);
+    M.surf.release();
+    auto cb = M.onClose;
+    M.onClose = nullptr;
+    if (cb) cb();
+}
+void menuPoll() {
+    if (!M.hwnd) return;
+    bool down = (GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000;
+    // The low bit reports a tap that started and ended between two polls.
+    if (GetAsyncKeyState(VK_ESCAPE) & 0x8001) { closeMenu(); return; }
+    if (down && !M.wasDown) {
+        POINT p;
+        GetCursorPos(&p);
+        DWORD pid = 0;
+        GetWindowThreadProcessId(WindowFromPoint(p), &pid);
+        if (pid != GetCurrentProcessId()) { closeMenu(); return; } // our own windows handle their clicks
+    }
+    if (!down) M.armed = true;
+    M.wasDown = down;
+    if (GetForegroundWindow() != M.fg) closeMenu();
+}

@@ -1,0 +1,182 @@
+// DockBar - a Mac-style dock and menu bar for Windows 11.
+#pragma once
+#include <winsock2.h>
+#include <windows.h>
+#include <windowsx.h>
+#include <objidl.h>
+#include <algorithm>
+using std::min;
+using std::max;
+#include <gdiplus.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <dwmapi.h>
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace G = Gdiplus;
+using std::vector;
+using std::wstring;
+
+#define APP_NAME L"DockBar"
+
+enum {
+    WM_ICON_READY = WM_APP + 1, // lParam = IconResult*
+    WM_APPBAR,                  // shell appbar callback
+    WM_TRAY,                    // tray icon callback
+    WM_TRASH_STATE,             // wParam = recycle bin has items
+    WM_COMMAND_LINE             // wParam = Cmd, sent by a second copy of the program
+};
+enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT };
+
+extern HINSTANCE gInst;
+extern HWND gCtl;           // hidden controller window
+extern bool gOn;            // dock and menu bar are showing
+extern bool gHotkey;        // Ctrl+Alt+F12 is ours (another program may already own it)
+
+// ---------- util.cpp ----------
+struct Surface {            // 32-bit premultiplied bitmap shown through UpdateLayeredWindow
+    HDC dc = nullptr;
+    HBITMAP bmp = nullptr, old = nullptr;
+    BYTE* bits = nullptr;
+    int w = 0, h = 0;
+    std::unique_ptr<G::Bitmap> gb;
+    ~Surface() { release(); }
+    void release();
+    void ensure(int nw, int nh);
+    void clear();
+    std::unique_ptr<G::Graphics> gfx();
+    void present(HWND hwnd, int x, int y);
+};
+
+enum FontKind { F_TEXT, F_BOLD };
+void initFonts();
+void drawText(G::Graphics& g, const wstring& s, FontKind k, float px, G::Color c, G::RectF r,
+              G::StringAlignment ha = G::StringAlignmentNear);
+float textWidth(const wstring& s, FontKind k, float px);
+void roundRect(G::GraphicsPath& p, G::RectF r, float rad);
+void boxBlur(vector<DWORD>& px, int w, int h, int radius, int passes = 3);
+
+float dpiScale(HMONITOR m);
+MONITORINFO monInfo(HMONITOR m);
+HMONITOR primaryMonitor();
+bool ieq(const wstring& a, const wstring& b);
+wstring lower(wstring s);
+wstring fileName(const wstring& path);
+wstring dirName(const wstring& path);
+wstring stem(const wstring& path);
+bool fileExists(const wstring& p);
+wstring knownFolder(REFKNOWNFOLDERID id);
+bool darkTheme();
+
+wstring regGetStr(const wchar_t* name, const wstring& def = L"");
+void regSetStr(const wchar_t* name, const wstring& v);
+DWORD regGet(const wchar_t* name, DWORD def);
+void regSet(const wchar_t* name, DWORD v);
+
+void openUri(const wchar_t* uri, const wchar_t* args = nullptr);
+void sendKeys(std::initializer_list<WORD> keys);
+double nowSec();
+HWND makeOverlay(const wchar_t* cls, WNDPROC proc, void* self);
+
+// ---------- wallpaper.cpp ----------
+struct Backdrop {           // small, blurred copy of the wallpaper on one monitor
+    RECT mon{};
+    int w = 0, h = 0;
+    vector<DWORD> px;
+    G::Bitmap* strip(RECT screenRect, bool dark, int tintAlpha, float* lum = nullptr) const;
+};
+Backdrop makeBackdrop(HMONITOR m);
+wstring wallpaperSignature();
+
+// ---------- icons.cpp ----------
+struct IconSet { vector<DWORD> mip[3]; };    // 256, 128, 64 px, premultiplied
+struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0; };
+struct IconResult { wstring key; std::shared_ptr<IconSet> icon; };
+typedef std::shared_ptr<IconSet> IconPtr;
+void initIcons();
+IconPtr launchpadIcon();
+IconPtr trashIcon(bool full);
+IconPtr genericIcon();
+IconPtr findIcon(const IconReq& r);          // cached icon, or generic while it loads
+void iconArrived(IconResult* r);
+void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1);
+void squircle(G::GraphicsPath& p, G::RectF r);
+vector<DWORD> pixels(G::Bitmap* b);
+
+// ---------- apps.cpp ----------
+struct Ident { wstring aumid, exe; };
+struct Pin {
+    wstring name, aumid, exe, target, args, workdir, iconPath;
+    int iconIdx = 0;
+    wstring key() const { return lower(!aumid.empty() ? aumid : !exe.empty() ? exe : target); }
+};
+Ident identOf(HWND h);
+bool isAppWindow(HWND h);
+bool isDesktopWindow(HWND h);
+vector<HWND> appWindows();                   // front to back
+bool pinMatchesId(const Pin& p, const Ident& id);
+bool pinMatchesExe(const Pin& p, const Ident& id);
+wstring appName(const Ident& id);
+Pin pinFromIdent(const Ident& id);
+bool pinFromFile(const wstring& path, Pin& out);
+vector<Pin> loadPins();
+void savePins(const vector<Pin>& pins);
+void launchPin(const Pin& p, bool newWindow = false);
+void activateWindow(HWND h);
+bool launchElevatedAware(const wstring& file, const wstring& args, const wstring& dir);
+
+// ---------- menu.cpp ----------
+struct MenuItem {
+    wstring text, key;
+    std::function<void()> fn;
+    bool enabled = true, checked = false, sep = false;
+};
+MenuItem menuSep();
+enum MenuPlace { MENU_BELOW, MENU_ABOVE };
+void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::function<void()> onClose = nullptr);
+void closeMenu();
+bool menuOpen();
+void menuPoll();                             // closes the menu on outside click or Esc
+
+// ---------- taskbar.cpp ----------
+void taskbarHide();                          // remembers the user's own setting first
+void taskbarRestore();
+void taskbarEnforce();                       // Explorer sometimes shows it again
+void taskbarPeek();
+bool taskbarPeeking();
+void appbarSet(HWND h, UINT edge, RECT want);
+void appbarRemove(HWND h);
+void watchdogStart();
+int watchdogMain(DWORD pid);
+
+// ---------- dock.cpp ----------
+void dockCreate();
+void dockDestroy();
+void dockLayout();                           // monitor, DPI, theme or wallpaper changed
+void dockRefreshApps();
+bool dockTick(double dt);                    // one animation frame; true while it needs more
+void dockPoll();
+void dockSetHidden(bool hidden);
+void dockTrash(bool full);
+void dockInvalidate();
+vector<MenuItem> dockSettingsMenu();
+
+// ---------- menubar.cpp ----------
+void barsCreate();
+void barsDestroy();
+void barsForeground(HWND h);
+void barsStatus();                           // poll the clock, battery, sound and network
+void barsHideFor(HMONITOR fullscreenOn);
+void barsCheckWorkArea();
+
+// ---------- main.cpp ----------
+void turnOn();
+void turnOff();
+void quitApp();
+void wake();                                 // make sure the animation loop is running
+bool startsWithWindows();
+void setStartWithWindows(bool on);

@@ -1,0 +1,35 @@
+# DockBar
+
+A Mac-style dock and menu bar for Windows 11. It changes nothing else on the desktop.
+
+## Install
+1. Unzip, then double-click `DockBar.exe` and choose OK.
+2. If Windows shows "Windows protected your PC", choose **More info > Run anyway**. The warning appears because the
+   program has no paid signing certificate. If Smart App Control is on, Windows may block it with no such option.
+
+No administrator rights are needed. It installs to `%LOCALAPPDATA%\Programs\DockBar` and starts with Windows.
+
+## Turn it off (the normal taskbar comes back)
+Any one of these:
+- Press **Ctrl+Alt+F12**. Press it again to turn DockBar back on.
+- Apple menu > **Turn Off DockBar**.
+- Start menu > **Turn off DockBar**.
+
+It stays off after a restart until you turn it on again (click its icon by the clock).
+If DockBar crashes or is closed in Task Manager, a small helper restores the taskbar.
+To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
+
+## Using it
+- **Dock**: click to open, switch, or minimise. Drag to reorder. Drag up and out to remove. Right-click for windows,
+  Keep in Dock and Quit. Drop a program or shortcut on it to pin it. Right-click the thin divider for icon size,
+  magnification and auto-hide.
+- **First run** copies the apps pinned to your Windows taskbar.
+- **Menu bar**: File, Edit, View and Window send the usual Windows shortcuts (such as Ctrl+C) to the app in front, so an
+  item does nothing in an app that lacks that shortcut.
+- **Status icons** open Windows Quick Settings, Search, and Notifications. Scroll over the speaker to change the volume.
+- **Other apps' tray icons** (OneDrive and so on): Apple menu > Show Windows Taskbar for 10 Seconds.
+- With several monitors, each has a menu bar; the dock is on the main one.
+
+## Building it yourself
+`./build.sh` with the free MinGW-w64 compiler. The Inter typeface is included under the SIL Open Font License
+(`assets/Inter-LICENSE.txt`). DockBar makes no network connections.

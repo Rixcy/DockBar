@@ -1,0 +1,414 @@
+// Turns ordinary Windows app icons into Mac-style rounded tiles.
+#include "common.h"
+#include <shobjidl.h>
+#include <cmath>
+#include <condition_variable>
+#include <deque>
+#include <emmintrin.h>
+#include <mutex>
+#include <set>
+#include <thread>
+
+static const int N = 256;                    // master icon size
+static const float TILE0 = 23, TILEW = 210;  // the tile inside the master, as in Apple's icon grid
+typedef std::unique_ptr<G::Bitmap> Bmp;
+
+static Bmp newBmp(int n) { return Bmp(new G::Bitmap(n, n, PixelFormat32bppPARGB)); }
+static std::unique_ptr<G::Graphics> gfx(G::Bitmap* b) {
+    std::unique_ptr<G::Graphics> g(new G::Graphics(b));
+    g->SetSmoothingMode(G::SmoothingModeAntiAlias);
+    g->SetPixelOffsetMode(G::PixelOffsetModeHalf);
+    g->SetInterpolationMode(G::InterpolationModeHighQualityBicubic);
+    return g;
+}
+vector<DWORD> pixels(G::Bitmap* b) {
+    int w = b->GetWidth(), h = b->GetHeight();
+    vector<DWORD> v((size_t)w * h);
+    G::BitmapData bd;
+    G::Rect r(0, 0, w, h);
+    if (b->LockBits(&r, G::ImageLockModeRead, PixelFormat32bppPARGB, &bd) == G::Ok) {
+        for (int y = 0; y < h; y++) memcpy(&v[(size_t)y * w], (BYTE*)bd.Scan0 + (ptrdiff_t)y * bd.Stride, (size_t)w * 4);
+        b->UnlockBits(&bd);
+    }
+    return v;
+}
+static Bmp fromPixels(const vector<DWORD>& v, int w, int h) {
+    Bmp b(new G::Bitmap(w, h, PixelFormat32bppPARGB));
+    G::BitmapData bd;
+    G::Rect r(0, 0, w, h);
+    if (b->LockBits(&r, G::ImageLockModeWrite, PixelFormat32bppPARGB, &bd) == G::Ok) {
+        for (int y = 0; y < h; y++) memcpy((BYTE*)bd.Scan0 + (ptrdiff_t)y * bd.Stride, &v[(size_t)y * w], (size_t)w * 4);
+        b->UnlockBits(&bd);
+    }
+    return b;
+}
+
+void squircle(G::GraphicsPath& p, G::RectF r) {
+    G::PointF pt[128];
+    float a = r.Width / 2, b = r.Height / 2, cx = r.X + a, cy = r.Y + b;
+    for (int i = 0; i < 128; i++) {
+        float t = i * 2 * (float)M_PI / 128, c = std::cos(t), s = std::sin(t);
+        pt[i] = G::PointF(cx + a * std::copysign(std::pow(std::fabs(c), .4f), c), cy + b * std::copysign(std::pow(std::fabs(s), .4f), s));
+    }
+    p.AddPolygon(pt, 128);
+}
+static G::RectF tileRect() { return G::RectF(TILE0, TILE0, TILEW, TILEW); }
+
+static void drawShadow(G::Graphics& g, const std::function<void(G::GraphicsPath&)>& shape, int alpha) {
+    Bmp s = newBmp(N);
+    {
+        auto sg = gfx(s.get());
+        G::GraphicsPath p;
+        shape(p);
+        G::Matrix m;
+        m.Translate(0, 4);
+        p.Transform(&m);
+        G::SolidBrush b(G::Color(alpha, 0, 0, 0));
+        sg->FillPath(&b, &p);
+    }
+    vector<DWORD> v = pixels(s.get());
+    boxBlur(v, N, N, 4);
+    Bmp blurred = fromPixels(v, N, N);
+    g.DrawImage(blurred.get(), G::Rect(0, 0, N, N), 0, 0, N, N, G::UnitPixel);
+}
+
+static IconPtr finish(Bmp master) {
+    IconPtr s(new IconSet);
+    Bmp cur = std::move(master);
+    s->mip[0] = pixels(cur.get());
+    for (int i = 1; i < 3; i++) {
+        int n = N >> i;
+        Bmp half = newBmp(n);
+        { auto g = gfx(half.get()); g->DrawImage(cur.get(), G::Rect(0, 0, n, n), 0, 0, n * 2, n * 2, G::UnitPixel); }
+        s->mip[i] = pixels(half.get());
+        cur = std::move(half);
+    }
+    return s;
+}
+
+static void fillTile(G::Graphics& g, G::Color top, G::Color bottom) {
+    G::GraphicsPath p;
+    squircle(p, tileRect());
+    G::LinearGradientBrush b(G::PointF(0, TILE0 - 1), G::PointF(0, TILE0 + TILEW + 1), top, bottom);
+    g.FillPath(&b, &p);
+}
+static void edgeTile(G::Graphics& g) {
+    G::GraphicsPath p;
+    G::RectF r = tileRect();
+    r.Inflate(-1, -1);
+    squircle(p, r);
+    G::Pen pen(G::Color(46, 0, 0, 0), 1.5f);
+    g.DrawPath(&pen, &p);
+}
+
+static IconPtr makeTile(G::Bitmap* src) {
+    int w = src->GetWidth(), h = src->GetHeight();
+    vector<DWORD> v = pixels(src);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (v[(size_t)y * w + x] >> 24 > 16) { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y); }
+    if (x1 < x0) return nullptr;
+    int bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = max(bw, bh);
+
+    // How much of the tile would this picture cover by itself, and is it mostly white?
+    long inside = 0, covered = 0, solid = 0;
+    double lum = 0;
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            DWORD p = v[(size_t)y * w + x];
+            float nx = std::fabs((x - x0 + .5f) / bw * 2 - 1), ny = std::fabs((y - y0 + .5f) / bh * 2 - 1);
+            if (std::pow(nx, 5.f) + std::pow(ny, 5.f) <= .96f) { inside++; covered += (p >> 24) > 215; }
+            int a = p >> 24;
+            if (a > 128) { solid++; lum += (.114 * (p & 255) + .587 * (p >> 8 & 255) + .299 * (p >> 16 & 255)) / a; }
+        }
+    bool full = min(bw, bh) > side * .94 && inside && covered > inside * .965;
+    bool white = solid && lum / solid > .9;
+
+    Bmp out = newBmp(N);
+    {
+        auto g = gfx(out.get());
+        drawShadow(*g, [](G::GraphicsPath& p) { squircle(p, tileRect()); }, 105);
+        G::ImageAttributes ia;
+        ia.SetWrapMode(G::WrapModeTileFlipXY);
+        if (full) {
+            // Already a full square: trim it to the Mac shape.
+            Bmp art = newBmp(N);
+            { auto ag = gfx(art.get());
+              G::RectF d = tileRect(); d.Inflate(1.5f, 1.5f);
+              ag->DrawImage(src, d, (float)x0, (float)y0, (float)bw, (float)bh, G::UnitPixel, &ia); }
+            G::TextureBrush tb(art.get(), G::WrapModeClamp);
+            G::GraphicsPath p;
+            squircle(p, tileRect());
+            g->FillPath(&tb, &p);
+        } else {
+            if (white) fillTile(*g, G::Color(255, 92, 94, 102), G::Color(255, 38, 39, 44));
+            else fillTile(*g, G::Color(255, 255, 255, 255), G::Color(255, 232, 233, 238));
+            float s = TILEW * .74f, k = s / side, dw = bw * k, dh = bh * k;
+            g->DrawImage(src, G::RectF(N / 2.f - dw / 2, N / 2.f - dh / 2, dw, dh), (float)x0, (float)y0, (float)bw, (float)bh, G::UnitPixel, &ia);
+        }
+        edgeTile(*g);
+    }
+    return finish(std::move(out));
+}
+
+// ---------- Built-in drawings ----------
+IconPtr launchpadIcon() {
+    static IconPtr ic = [] {
+        Bmp b = newBmp(N);
+        auto g = gfx(b.get());
+        drawShadow(*g, [](G::GraphicsPath& p) { squircle(p, tileRect()); }, 105);
+        fillTile(*g, G::Color(255, 236, 238, 243), G::Color(255, 196, 200, 210));
+        const DWORD col[9] = {0xFFFF5F57, 0xFFFFB02E, 0xFF34C759, 0xFF32ADE6, 0xFF5E5CE6, 0xFFFF2D92, 0xFF8E8E93, 0xFFFF9500, 0xFF007AFF};
+        for (int i = 0; i < 9; i++) {
+            G::GraphicsPath p;
+            squircle(p, G::RectF(56.f + (i % 3) * 51, 56.f + (i / 3) * 51, 42, 42));
+            G::SolidBrush br(G::Color((G::ARGB)col[i]));
+            g->FillPath(&br, &p);
+        }
+        edgeTile(*g);
+        g.reset();
+        return finish(std::move(b));
+    }();
+    return ic;
+}
+
+static void binShape(G::GraphicsPath& p) {
+    p.AddBezier(62.f, 62.f, 90.f, 74.f, 166.f, 74.f, 194.f, 62.f);
+    p.AddLine(194.f, 62.f, 176.f, 214.f);
+    p.AddBezier(176.f, 214.f, 172.f, 232.f, 84.f, 232.f, 80.f, 214.f);
+    p.CloseFigure();
+}
+IconPtr trashIcon(bool full) {
+    auto make = [](bool full) {
+        Bmp b = newBmp(N);
+        auto g = gfx(b.get());
+        drawShadow(*g, binShape, 90);
+        { G::LinearGradientBrush in(G::PointF(0, 38), G::PointF(0, 82), G::Color(235, 168, 172, 180), G::Color(235, 206, 209, 216));
+          g->FillEllipse(&in, G::RectF(60, 42, 136, 36)); }
+        if (full) {
+            const DWORD c[4] = {0xFFFFFFFF, 0xFFF1F2F5, 0xFFFFFFFF, 0xFFE4E7EC};
+            const float at[4][3] = {{76, 24, 54}, {114, 14, 58}, {140, 28, 48}, {98, 34, 52}};
+            for (int i = 0; i < 4; i++) {
+                float x = at[i][0], y = at[i][1], s = at[i][2];
+                G::PointF q[7] = {{x + s * .2f, y}, {x + s * .7f, y + s * .06f}, {x + s, y + s * .4f}, {x + s * .86f, y + s * .85f},
+                                  {x + s * .45f, y + s}, {x + s * .05f, y + s * .75f}, {x, y + s * .3f}};
+                G::SolidBrush br(G::Color((G::ARGB)c[i]));
+                g->FillPolygon(&br, q, 7);
+                G::Pen pen(G::Color(70, 90, 96, 110), 1.5f);
+                g->DrawPolygon(&pen, q, 7);
+                g->DrawLine(&pen, q[0], q[3]);
+                g->DrawLine(&pen, q[6], q[2]);
+            }
+        }
+        G::GraphicsPath body;
+        binShape(body);
+        G::LinearGradientBrush bb(G::PointF(58, 0), G::PointF(198, 0), G::Color(238, 246, 247, 250), G::Color(238, 200, 204, 212));
+        g->FillPath(&bb, &body);
+        G::Region clip(&body);
+        g->SetClip(&clip);
+        G::Pen rib(G::Color(48, 70, 78, 96), 3);
+        for (int i = 0; i < 9; i++) {
+            float t = i / 8.f;
+            g->DrawLine(&rib, 72 + t * 112, 70.f, 88 + t * 80, 226.f);
+        }
+        g->ResetClip();
+        G::Pen rim(G::Color(255, 250, 251, 253), 6);
+        g->DrawEllipse(&rim, G::RectF(61, 43, 134, 34));
+        G::Pen rim2(G::Color(70, 60, 66, 80), 1.5f);
+        g->DrawEllipse(&rim2, G::RectF(57.5f, 39.5f, 141, 41));
+        if (full) g->DrawArc(&rim, G::RectF(61, 43, 134, 34), 0, 180);
+        g.reset();
+        return finish(std::move(b));
+    };
+    static IconPtr e = make(false), f = make(true);
+    return full ? f : e;
+}
+IconPtr genericIcon() {
+    static IconPtr ic = [] {
+        Bmp b = newBmp(N);
+        auto g = gfx(b.get());
+        drawShadow(*g, [](G::GraphicsPath& p) { squircle(p, tileRect()); }, 105);
+        fillTile(*g, G::Color(255, 250, 250, 252), G::Color(255, 222, 224, 230));
+        G::Pen pen(G::Color(255, 150, 156, 168), 9);
+        G::GraphicsPath p;
+        roundRect(p, G::RectF(76, 84, 104, 88), 14);
+        g->DrawPath(&pen, &p);
+        g->DrawLine(&pen, 78, 110, 178, 110);
+        edgeTile(*g);
+        g.reset();
+        return finish(std::move(b));
+    }();
+    return ic;
+}
+
+// ---------- Reading icons from Windows ----------
+static Bmp fromHBitmap(HBITMAP hb) {
+    BITMAP bm{};
+    if (!GetObjectW(hb, sizeof bm, &bm) || bm.bmWidth < 1) return nullptr;
+    int w = bm.bmWidth, h = std::abs(bm.bmHeight);
+    BITMAPINFO bi{};
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    vector<DWORD> v((size_t)w * h);
+    HDC dc = GetDC(nullptr);
+    GetDIBits(dc, hb, 0, h, v.data(), &bi, DIB_RGB_COLORS);
+    ReleaseDC(nullptr, dc);
+    bool anyAlpha = false, straight = false, anything = false;
+    for (DWORD p : v) {
+        anything |= p != 0;
+        DWORD a = p >> 24;
+        anyAlpha |= a != 0;
+        straight |= (p & 255) > a || (p >> 8 & 255) > a || (p >> 16 & 255) > a;
+    }
+    if (!anything) return nullptr; // an empty picture means the icon could not be read
+    for (DWORD& p : v) {
+        if (!anyAlpha) p |= 0xFF000000;
+        else if (straight) {
+            DWORD a = p >> 24;
+            p = a << 24 | (p >> 16 & 255) * a / 255 << 16 | (p >> 8 & 255) * a / 255 << 8 | (p & 255) * a / 255;
+        }
+    }
+    return fromPixels(v, w, h);
+}
+static Bmp fromHIcon(HICON hi) {
+    ICONINFO ii{};
+    if (!hi || !GetIconInfo(hi, &ii)) return nullptr;
+    BITMAP bm{};
+    Bmp out;
+    if (ii.hbmColor && GetObjectW(ii.hbmColor, sizeof bm, &bm) && bm.bmWidth > 0) {
+        // Drawn over black and over white, the difference gives exact alpha for any icon format.
+        int n = bm.bmWidth, h = bm.bmHeight;
+        Surface s[2];
+        for (int k = 0; k < 2; k++) {
+            s[k].ensure(n, h);
+            memset(s[k].bits, k ? 255 : 0, (size_t)n * h * 4);
+            DrawIconEx(s[k].dc, 0, 0, hi, n, h, 0, nullptr, DI_NORMAL);
+        }
+        GdiFlush();
+        vector<DWORD> v((size_t)n * h);
+        for (size_t i = 0; i < v.size(); i++) {
+            BYTE *k = s[0].bits + i * 4, *w = s[1].bits + i * 4;
+            int a = 255 - max(max(w[0] - k[0], w[1] - k[1]), max(w[2] - k[2], 0));
+            v[i] = (DWORD)a << 24 | min<int>(k[2], a) << 16 | min<int>(k[1], a) << 8 | min<int>(k[0], a);
+        }
+        out = fromPixels(v, n, h);
+    }
+    if (ii.hbmColor) DeleteObject(ii.hbmColor);
+    if (ii.hbmMask) DeleteObject(ii.hbmMask);
+    return out;
+}
+static Bmp shellImage(const wstring& name) {
+    IShellItemImageFactory* f = nullptr;
+    HBITMAP hb = nullptr;
+    Bmp out;
+    if (SUCCEEDED(SHCreateItemFromParsingName(name.c_str(), nullptr, IID_IShellItemImageFactory, (void**)&f)) && f) {
+        SIZE sz{N, N};
+        if (SUCCEEDED(f->GetImage(sz, SIIGBF_ICONONLY, &hb)) && hb) { out = fromHBitmap(hb); DeleteObject(hb); }
+        f->Release();
+    }
+    return out;
+}
+static Bmp fileIcon(const wstring& path, int idx) {
+    HICON hi = nullptr;
+    UINT id = 0;
+    if (path.empty() || (int)PrivateExtractIconsW(path.c_str(), idx, N, N, &hi, &id, 1, 0) < 1 || !hi) return nullptr;
+    Bmp b = fromHIcon(hi);
+    DestroyIcon(hi);
+    return b;
+}
+
+static IconPtr loadIcon(const IconReq& r) {
+    IconPtr res;
+    auto attempt = [&](Bmp b) { if (!res && b) res = makeTile(b.get()); };
+    if (!r.iconPath.empty()) attempt(fileIcon(r.iconPath, r.iconIdx));
+    if (!res && !r.aumid.empty()) attempt(shellImage(L"shell:AppsFolder\\" + r.aumid));
+    if (!res && !r.exe.empty()) attempt(shellImage(r.exe));
+    if (!res) attempt(fileIcon(r.exe, 0));
+    if (!res && !r.exe.empty()) {
+        SHFILEINFOW fi{};
+        if (SHGetFileInfoW(r.exe.c_str(), 0, &fi, sizeof fi, SHGFI_ICON | SHGFI_LARGEICON) && fi.hIcon) {
+            attempt(fromHIcon(fi.hIcon));
+            DestroyIcon(fi.hIcon);
+        }
+    }
+    return res;
+}
+
+// Icons load on a helper thread so a slow disk never freezes the dock.
+static std::mutex sMx;
+static std::condition_variable sCv;
+static std::deque<IconReq> sQueue;
+static std::map<wstring, IconPtr> sCache;    // UI thread only
+static std::set<wstring> sAsked;             // UI thread only
+
+void initIcons() {
+    std::thread([] {
+        CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        for (;;) {
+            IconReq r;
+            {
+                std::unique_lock<std::mutex> l(sMx);
+                sCv.wait(l, [] { return !sQueue.empty(); });
+                r = sQueue.front();
+                sQueue.pop_front();
+            }
+            auto* res = new IconResult{r.key, loadIcon(r)};
+            if (!PostMessageW(gCtl, WM_ICON_READY, 0, (LPARAM)res)) delete res;
+        }
+    }).detach();
+}
+IconPtr findIcon(const IconReq& r) {
+    auto it = sCache.find(r.key);
+    if (it != sCache.end()) return it->second;
+    if (sAsked.insert(r.key).second) {
+        { std::lock_guard<std::mutex> l(sMx); sQueue.push_back(r); }
+        sCv.notify_one();
+    }
+    return genericIcon();
+}
+void iconArrived(IconResult* r) {
+    sCache[r->key] = r->icon ? r->icon : genericIcon();
+    delete r;
+}
+// Bilinear scaling straight into the window's pixels. This runs for every icon on every hover
+// frame, and is several times faster than GDI+ on a 4K screen.
+void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float alpha) {
+    if (!ic || size < 1 || !s.bits) return;
+    GdiFlush();
+    int lvl = size <= 64 ? 2 : size <= 128 ? 1 : 0, n = N >> lvl;
+    const DWORD* src = ic->mip[lvl].data();
+    int x0 = max(0, (int)std::floor(x)), x1 = min(s.w, (int)std::ceil(x + size));
+    int y0 = max(0, (int)std::floor(y)), y1 = min(s.h, (int)std::ceil(y + size));
+    float step = n / size;
+    const __m128i zero = _mm_setzero_si128();
+    const __m128i fade = _mm_set1_epi16((short)(min(max(alpha, 0.f), 1.f) * 256));
+    int ustep = (int)(step * 65536), ustart = (int)(((x0 + .5f - x) * step - .5f) * 65536);
+    for (int py = y0; py < y1; py++) {
+        float v = (py + .5f - y) * step - .5f;
+        if (v < 0 || v >= n - 1) continue; // the outermost ring of every icon is empty
+        int iy = (int)v, wy = (int)((v - iy) * 256);
+        const DWORD *r0 = src + (size_t)iy * n, *r1 = r0 + n;
+        DWORD* out = (DWORD*)s.bits + (size_t)py * s.w;
+        const __m128i fy = _mm_set1_epi16((short)wy), gy = _mm_set1_epi16((short)(256 - wy));
+        for (int px = x0, u = ustart; px < x1; px++, u += ustep) {
+            int iu = u >> 16;
+            if (u < 0 || iu >= n - 1) continue;
+            if (!((r0[iu] | r0[iu + 1] | r1[iu] | r1[iu + 1]) >> 24)) continue;
+            int wx = (u >> 8) & 255;
+            __m128i t = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i*)(r0 + iu)), zero);
+            __m128i b = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i*)(r1 + iu)), zero);
+            __m128i m = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(t, gy), _mm_mullo_epi16(b, fy)), 8);
+            m = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(m, _mm_set1_epi16((short)(256 - wx))),
+                                             _mm_mullo_epi16(_mm_srli_si128(m, 8), _mm_set1_epi16((short)wx))), 8);
+            m = _mm_srli_epi16(_mm_mullo_epi16(m, fade), 8);
+            int a = _mm_extract_epi16(m, 3);
+            __m128i d = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)out[px]), zero);
+            d = _mm_srli_epi16(_mm_mullo_epi16(d, _mm_set1_epi16((short)(256 - a - (a >> 7)))), 8);
+            out[px] = (DWORD)_mm_cvtsi128_si32(_mm_packus_epi16(_mm_add_epi16(m, d), zero));
+        }
+    }
+}
