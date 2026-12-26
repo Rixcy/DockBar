@@ -191,13 +191,18 @@ static void drawPanel(int left, int right, int from) { // from: distance of the 
     int ox = D.x - D.glassAt.left, oy = D.y - D.glassAt.top;
     auto put = [&](int x, int q, int px, int py) {
         size_t k = (size_t)q * sw + (x - x0 < D.capW ? x - x0 : x1 - 1 - x < D.capW ? sw - (x1 - x) : D.capW);
-        DWORD sh = D.shadow[k], bo = D.body[k] >> 24, ri = D.rim[k], ia = 255 - bo, ir = 255 - (ri >> 24), o = 0;
+        DWORD& out = ((DWORD*)D.surf.bits)[(size_t)py * W + px];
+        DWORD bo = D.body[k] >> 24, ri = D.rim[k];
+        // Only the rim and antialiased edges need blending. The glass already includes the wallpaper and tint.
+        if (!bo && !ri) { out = D.shadow[k]; return; }
         DWORD g = D.glass[(size_t)min(max(py + oy, 0), gh - 1) * gw + min(max(px + ox, 0), gw - 1)];
+        if (bo == 255 && !ri) { out = g; return; }
+        DWORD sh = D.shadow[k], ia = 255 - bo, ir = 255 - (ri >> 24), o = 0;
         for (int c = 0; c < 32; c += 8) {
             DWORD v = ((g >> c & 255) * bo + (sh >> c & 255) * ia) / 255;
             o |= min<DWORD>(255, v * ir / 255 + (ri >> c & 255)) << c;
         }
-        ((DWORD*)D.surf.bits)[(size_t)py * W + px] = o;
+        out = o;
     };
     if (!vertical()) {
         for (int q = 0; q < D.skinH; q++) {
