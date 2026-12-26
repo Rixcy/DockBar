@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run with the same MinGW toolchain as build.sh, on Windows or under Wine (RUNNER=wine).
+set -eu
+cd "$(dirname "$0")/.."
+CXX=${CROSS-x86_64-w64-mingw32-}g++
+command -v "$CXX-posix" >/dev/null 2>&1 && CXX="$CXX-posix"
+O=${OBJ-build}
+mkdir -p "$O"
+"$CXX" -std=c++17 -O2 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNTDDI_VERSION=0x0A000006 -D_USE_MATH_DEFINES -static \
+    tests/icons.cpp src/util.cpp -o "$O/icons-test.exe" \
+    -lgdiplus -ldwmapi -lshcore -lole32 -loleaut32 -luuid -lshell32 -lversion -lgdi32 -luser32 -ladvapi32
+${RUNNER-} "$O/icons-test.exe"
