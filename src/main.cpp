@@ -155,6 +155,7 @@ static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG 
     if (ev == EVENT_OBJECT_SHOW) {
         wstring c = className(h);
         if (c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd") { taskbarEnforce(); return; }
+        if (c == L"#32768") trayMenuSeen(h);
     }
     if (ev != EVENT_OBJECT_DESTROY && GetAncestor(h, GA_ROOT) != h) return;
     if (ev == EVENT_SYSTEM_FOREGROUND) foreground(h);

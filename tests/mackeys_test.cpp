@@ -108,8 +108,17 @@ template<class F> static bool expect(const char* what, F test, int timeout = 300
     printf("FAIL  %s\n", what);
     return false;
 }
+static std::wstring clipboard() {
+    std::wstring result;
+    if (OpenClipboard(nullptr)) {
+        HANDLE data = GetClipboardData(CF_UNICODETEXT);
+        if (auto text = (const wchar_t*)GlobalLock(data)) { result = text; GlobalUnlock(data); }
+        CloseClipboard();
+    }
+    return result;
+}
 static void spotlight(HWND app) {
-    const WORD A = VK_LMENU;
+    const WORD A = VK_LMENU, C = VK_LCONTROL;
     HWND target = window(L"Paper Crane Budget");
     SetForegroundWindow(app); pump(100); got.clear();
     std::wstring path = std::wstring(_wgetenv(L"USERPROFILE")) + L"\\Caf\u00e9 budget.pdf";
@@ -123,41 +132,104 @@ static void spotlight(HWND app) {
     if (expect("Spotlight opened once", [&] { return panel() && GetForegroundWindow() == panel(); })) {
         HWND edit = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
         HWND list = FindWindowExW(panel(), nullptr, L"ListBox", nullptr);
+        auto reopen = [&] {
+            press({A, VK_SPACE});
+            expect("Spotlight reopens", [&] { return panel() && GetForegroundWindow() == panel(); });
+            edit = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
+            list = FindWindowExW(panel(), nullptr, L"ListBox", nullptr);
+        };
+        auto query = [&](const wchar_t* text) { SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)text); };
         auto first = [&](const wchar_t* name) {
             WCHAR text[1024] = {};
             return SendMessageW(list, LB_GETTEXT, 0, (LPARAM)text) > 0 && !wcscmp(text, name);
         };
         for (char c : string("NOTPEAD")) press({(WORD)c});
         expect("Transposed letters find Notepad first", [&] { return first(L"Notepad"); });
-        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"file:pdf cafe");
+        query(L"file:pdf cafe");
         expect("Reordered terms and accents find the PDF", [&] { return first(L"Caf\u00e9 budget.pdf"); });
-        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"app:cafe");
+        query(L"app:cafe");
         expect("App filter excludes files", [&] { return SendMessageW(list, LB_GETCOUNT, 0, 0) == 0; });
-        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"settings:volume");
+        query(L"settings:volume");
         expect("Volume finds Sound settings", [&] { return first(L"Sound"); });
-        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"budget");
+        query(L"budget");
         expect("Window and file both match", [&] { return first(L"Paper Crane Budget") && SendMessageW(list, LB_GETCOUNT, 0, 0) == 2; });
         press({VK_DOWN});
         expect("Down selects the next match", [&] { return SendMessageW(list, LB_GETCURSEL, 0, 0) == 1; });
+        press({C, 'F'});
+        expect("Ctrl+F keeps the query and excludes windows", [&] { return first(L"Caf\u00e9 budget.pdf") && SendMessageW(list, LB_GETCOUNT, 0, 0) == 1; });
         press({VK_ESCAPE});
         expect("Esc returns focus", [&] { return !panel() && GetForegroundWindow() == app; });
         std::wstring renamed = std::wstring(_wgetenv(L"USERPROFILE")) + L"\\Caf\u00e9 spring.pdf";
         if (MoveFileW(path.c_str(), renamed.c_str())) path = renamed;
         else { puts("FAIL  could not rename the sample PDF"); failures++; }
-        press({A, VK_SPACE});
-        if (expect("Spotlight reopens", [&] { return panel() && GetForegroundWindow() == panel(); })) {
-            list = FindWindowExW(panel(), nullptr, L"ListBox", nullptr);
-            edit = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
-            SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"file:pdf cafe");
-            expect("Renamed file appears on reopen", [&] { return first(L"Caf\u00e9 spring.pdf"); });
-            press({A, VK_SPACE});
-            expect("Alt+Space closes Spotlight", [&] { return !panel() && GetForegroundWindow() == app; });
-            press({A, VK_SPACE});
-            expect("Alt+Space opens it again", [&] { return panel() && GetForegroundWindow() == panel(); });
-            for (char c : string("PCB")) press({(WORD)c});
-            press({VK_RETURN});
-            expect("Initials and Enter switch windows", [&] { return !panel() && GetForegroundWindow() == target; });
+        reopen();
+        query(L"file:pdf cafe");
+        expect("Renamed file appears on reopen", [&] { return first(L"Caf\u00e9 spring.pdf"); });
+        press({C, VK_LSHIFT, 'C'});
+        expect("Copy path keeps the full Unicode name", [&] { return !panel() && GetForegroundWindow() == app && clipboard() == path; });
+
+        reopen();
+        query(L"? C++ & C#");
+        expect("Explicit web search", [&] { return first(L"Search the Web"); });
+        query(L"2^3^2");
+        expect("Powers group right to left", [&] { return first(L"512"); });
+        query(L"= 9 / 0");
+        press({VK_RETURN});
+        expect("No stale answer on division by zero", [&] { return panel() && !SendMessageW(list, LB_GETCOUNT, 0, 0) && clipboard() == path; });
+        query(L"12.5% of (320 - 8 * 5)");
+        press({VK_RETURN});
+        expect("Enter copies just the calculated answer", [&] { return !panel() && clipboard() == L"35" && GetForegroundWindow() == app; });
+
+        reopen();
+        press({C, 'N'});
+        auto body = [&] {
+            HWND h = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
+            return h == edit ? FindWindowExW(panel(), h, L"Edit", nullptr) : h;
+        };
+        if (expect("Ctrl+N opens the snippet editor", [&] { return body() != nullptr; })) {
+            const wchar_t* code = L"if (ready) {\r\n\tlog(\"Caf\u00e9\");\r\n}";
+            query(L"Log state");
+            SendMessageW(body(), WM_SETTEXT, 0, (LPARAM)code);
+            press({C, VK_RETURN});
+            expect("Saved snippet is searchable immediately", [&] { return first(L"Log state"); });
+            press({C, 'E'});
+            expect("Ctrl+E edits the saved snippet", [&] { return body() != nullptr; });
+            query(L"Report state");
+            press({C, 'S'});
+            expect("Renamed snippet", [&] { return first(L"Report state"); });
+            press({VK_ESCAPE});
+            reopen();
+            query(L";ready");
+            expect("Find the snippet by code after reopening", [&] { return first(L"Report state") && SendMessageW(list, LB_GETCOUNT, 0, 0) == 1; });
+            got.clear();
+            press({C, VK_RETURN});
+            expect("Snippet keeps tabs, newlines and Unicode", [&] { return !panel() && clipboard() == code && !got.empty(); });
+            check("Paste into the previous app", "Ctrl+V");
         }
+
+        // The two test windows belong to the same app, Notepad is a different app.
+        WinExec("notepad.exe", SW_SHOW);
+        HWND other = nullptr;
+        if (expect("Opened another app", [&] { other = FindWindowW(L"Notepad", nullptr); return IsWindowVisible(other); })) {
+            SetForegroundWindow(app); pump(100);
+            reopen();
+            query(L"desktop");
+            expect("Show Desktop ranks above the Desktop folder", [&] { return first(L"Show Desktop"); });
+            query(L">minimize all");
+            expect("Minimize all includes the current app", [&] { return first(L"Show Desktop"); });
+            query(L"minimize");
+            expect("Minimize Others ranks first", [&] { return first(L"Minimize Others"); });
+            press({VK_RETURN});
+            expect("Only the other app is minimized", [&] { return IsIconic(other) && !IsIconic(app) && !IsIconic(target) && GetForegroundWindow() == app; });
+            SendMessageW(other, WM_CLOSE, 0, 0);
+        }
+        reopen();
+        press({A, VK_SPACE});
+        expect("Alt+Space closes Spotlight", [&] { return !panel() && GetForegroundWindow() == app; });
+        reopen();
+        for (char c : string("PCB")) press({(WORD)c});
+        press({VK_RETURN});
+        expect("Initials and Enter switch windows", [&] { return !panel() && GetForegroundWindow() == target; });
     }
     DeleteFileW(path.c_str());
     DestroyWindow(target); SetForegroundWindow(app); pump(100); got.clear();

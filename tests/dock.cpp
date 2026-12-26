@@ -4,16 +4,27 @@
 
 static DWORD pointerPos;
 static BOOL sampleCursor(POINT* p) { *p = {GET_X_LPARAM(pointerPos), GET_Y_LPARAM(pointerPos)}; return TRUE; }
+static double sampleTime;
+static double sampleNow() { return sampleTime ? sampleTime : nowSec(); }
 static vector<HWND> windows;
 static vector<HWND> sampleWindows() { return windows; }
 static Ident sampleId(HWND h) { return {L"", h == (HWND)1 ? L"Orc.exe" : h == (HWND)2 ? L"Mail.exe" : L"Notes.exe"}; }
+static vector<MenuItem> menu;
+static void captureMenu(vector<MenuItem> items, POINT, MenuPlace, std::function<void()> close) {
+    menu = std::move(items);
+    close();
+}
 #define GetMessagePos() pointerPos
 #define GetCursorPos sampleCursor
+#define nowSec sampleNow
 #define appWindows sampleWindows
 #define identOf sampleId
+#define openMenu captureMenu
 #include "../src/dock.cpp"
+#undef openMenu
 #undef identOf
 #undef appWindows
+#undef nowSec
 #undef GetMessagePos
 #undef GetCursorPos
 #include "../src/icons.cpp"
@@ -80,6 +91,85 @@ static void checkHover() {
     D.atEdge = true;
     mouse(WM_MOUSEMOVE, 'M');
     check(settleMotion() && D.hide.value == 0 && D.mag.value == 1, "revealing the dock restores hover");
+}
+static void checkPreviews() {
+    auto note = [](const wchar_t* title) {
+        return CreateWindowExW(0, L"STATIC", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 400, 240, nullptr, nullptr, gInst, nullptr);
+    };
+    HWND a = note(L"First"), b = note(L"Second");
+    ShowWindow(a, SW_MINIMIZE);
+    ShowWindow(b, SW_MINIMIZE);
+    windows = {a, b};
+    gP.edge = EDGE_BOTTOM;
+    sampleTime = 10;
+    dockCreate();
+    auto hover = [] {
+        pointerPos = MAKELONG(D.mr.left, D.mr.top);
+        dockTick(.016);
+        mouse(WM_MOUSEMOVE, 'N');
+        check(settleMotion() && !previewWindow(), "passing over the icon does not immediately open previews");
+        sampleTime += .5;
+        dockPoll();
+        dockTick(.016);
+        return previewWindow();
+    };
+    auto dispatch = [] {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
+    };
+    HWND active = GetActiveWindow(), popup = hover();
+    check(popup && IsWindowVisible(popup) && GetActiveWindow() == active, "lingering on a group opens previews without taking focus");
+    RECT r{};
+    GetWindowRect(popup, &r);
+    int w = r.right - r.left, h = r.bottom - r.top;
+    pointerPos = MAKELONG(r.left + w / 2, r.bottom + 2);
+    sampleTime += 1;
+    dockTick(.016);
+    pointerPos = MAKELONG(r.left + 3 * w / 4, r.top + h / 2);
+    sampleTime += 1;
+    check(settleMotion() && previewWindow() == popup && D.hover && D.hide.value == 0, "crossing the gap to a preview holds the auto-hidden dock open");
+
+    std::reverse(windows.begin(), windows.end());
+    dockRefreshApps();
+    LPARAM second = MAKELPARAM(3 * w / 4, h / 2);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, second);
+    SendMessageW(popup, WM_LBUTTONUP, 0, second);
+    dispatch();
+    check(!previewWindow() && IsIconic(a) && !IsIconic(b), "a focus reorder does not change which window the preview restores");
+
+    popup = hover();
+    int inset = (int)(22 * D.s);
+    LPARAM close = MAKELPARAM(w - inset, inset);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, close);
+    DestroyWindow(a);
+    HWND c = note(L"Replacement");
+    windows = {b, c};
+    dockRefreshApps();
+    SendMessageW(popup, WM_LBUTTONUP, 0, close);
+    dispatch();
+    check(IsWindow(b) && IsWindow(c), "a replacement under a held close button is not closed");
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, close);
+    SendMessageW(popup, WM_LBUTTONUP, 0, close);
+    dispatch();
+    check(IsWindow(b) && !IsWindow(c), "the close button closes just its own window");
+    windows = {b};
+    dockRefreshApps();
+    check(!previewWindow() && !hover(), "a single remaining window goes back to its normal label");
+
+    // On this display six windows fit in two rows. Scroll the seventh into the bottom right.
+    while (windows.size() < 7) windows.push_back(note(L"Another note"));
+    for (HWND window : windows) ShowWindow(window, SW_MINIMIZE);
+    openPreviews(windows, nullptr, {480, 600}, {0, 0, 960, 700}, 1, D.backdrop);
+    popup = previewWindow();
+    SendMessageW(popup, WM_MOUSEWHEEL, MAKEWPARAM(0, -WHEEL_DELTA), 0);
+    GetClientRect(popup, &r);
+    LPARAM last = MAKELPARAM(5 * r.right / 6, 3 * r.bottom / 4);
+    SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, last);
+    SendMessageW(popup, WM_LBUTTONUP, 0, last);
+    dispatch();
+    check(!previewWindow() && IsIconic(windows[5]) && !IsIconic(windows[6]), "scrolling reveals a selectable window in the second row");
+    dockDestroy();
+    for (HWND window : windows) DestroyWindow(window);
 }
 static void capture(const wchar_t* path) {
     settle();
@@ -175,15 +265,27 @@ int wmain(int argc, wchar_t** argv) {
     drag('O', 'L', -10);
     expect("L/MNO|#", "explicit dock lock prevents reordering");
     gP.locked = 0;
-    addSeparator(item('M'));
-    expect("L/M/NO|#", "add a separator next to a running app");
+    settle();
+    auto has = [](const wchar_t* command) {
+        return std::any_of(menu.begin(), menu.end(), [&](const MenuItem& m) { return m.text == command; });
+    };
+    for (char id : {'M', 'L', '#'}) {
+        mouse(WM_RBUTTONUP, id);
+        check(has(id == 'M' ? L"Quit" : L"Open") && !has(L"Add Separator") && !has(L"DockBar Settings\u2026"),
+              "an icon's right-click menu only contains commands for that icon");
+    }
+    mouse(WM_RBUTTONUP, '|');
+    check(has(L"Add Separator") && has(L"DockBar Settings\u2026"), "the divider keeps the dock controls");
+    dockAddSeparator();
+    expect("L/MNO/|#", "add a separator before the permanent divider");
     dockDestroy();
     gP.edge = EDGE_LEFT;
     dockCreate();
-    expect("L/M/NO|#", "both separators survive a change of dock edge");
+    expect("L/MNO/|#", "both separators survive a change of dock edge");
     drag('O', 'L', -10);
-    expect("OL/M/N|#", "side dock uses the same order");
+    expect("OL/MN/|#", "side dock uses the same order");
     dockDestroy();
+    checkPreviews();
     CoUninitialize();
     RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
     RegCloseKey(hive);

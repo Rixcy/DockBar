@@ -38,9 +38,10 @@ taskbar and your cursor back.
 The first time it runs, DockBar copies the apps you've pinned to the Windows taskbar.
 
 - **Click** an app to open it, switch to it or minimise it. A dot marks the apps that are open.
+- **Hover** over an app with several windows to see previews. Click a preview to switch to that window, or hover over it and click **×** to close it. Scroll to see more windows if they don't all fit.
 - **Drag** an app or a separator you added along the dock to reorder it, or away to remove it. Moving an open app keeps it in the dock after it closes.
 - **Drop** a program or shortcut on the dock to keep it there. Drop a file on an app to open it with that app.
-- **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…**, **Add Separator** and **Quit**.
+- **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…** and **Quit**.
 - **Drag the permanent divider beside the Recycle Bin** to resize the dock, or the empty glass at either end to move it to another side of the screen.
 - **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
@@ -57,11 +58,17 @@ Launchpad opens the Start menu. Drop files on the Recycle Bin to delete them.
 The bold name is the app you're using. File, Edit, View and Window press its usual shortcuts for you, so **Copy** sends
 Ctrl+C. If an app doesn't have a shortcut, that item does nothing there.
 
+The DockBar icon always appears on the right. Click or right-click it for **DockBar Settings…**, **Add Separator**
+and **Turn Off DockBar**.
+
 <img src="docs/img/tray.webp" alt="The list of other apps' icons open in the menu bar, with a pin at the end of each row" width="600">
 
 Other apps' icons, such as OneDrive and AutoHotkey, are behind the small arrow, and work as they do on the Windows
 taskbar. **Click a pin** to keep that icon in the menu bar. Icons you already keep on the Windows taskbar start out
 pinned, and each AutoHotkey script has its own pin.
+
+**Right-click** an icon in the bar or the list for that app's menu. DockBar styles standard Windows menus to match
+the menus on the left. Apps that draw their own menus or don't share their menu items keep their usual appearance.
 
 If an icon is missing, restart its app. A few apps, mostly ones run as administrator, only announce their icon when they
 start. **Show Windows Taskbar for 10 Seconds**, in the Apple menu, always shows them all.
@@ -77,11 +84,26 @@ Click the magnifying glass on the menu bar, or press **Alt+Space** with [Mac Key
 on. This takes the place of the usual Alt+Space window menu. **Right-click** the magnifying glass or press **Win+S**
 for Windows Search.
 
-Type part of a name. Try `vsc` for Visual Studio Code, `notpead` for Notepad, `pdf budget` for **Budget 2026.pdf** or
-`volume` for Sound settings. To narrow the results, start with `app:`, `window:`, `file:`, `folder:` or `settings:`.
+Start typing straight away or pick a shortcut. Use **↑** and **↓** to choose a result, **Enter** to use it and
+**Esc** to go back to your app.
 
-Use **↑** and **↓** to choose a result. **Enter** opens it or switches to that window. **Ctrl+Enter** shows a file or
-folder in File Explorer. **Esc** closes Spotlight and takes you back to your app.
+| Try | What it does |
+| --- | --- |
+| `vsc`, `notpead`, `volume` | Find Visual Studio Code, Notepad or Sound settings. Narrow a search with `app:`, `window:`, `folder:` or `settings:`. |
+| `pdf budget` | Find **Budget 2026.pdf**. **Ctrl+F** limits the search to files, like `file:pdf budget`. **Ctrl+Enter** shows the item in Explorer and **Ctrl+Shift+C** copies its path. |
+| `;log` | Search saved snippets by name or text. **Ctrl+E** opens the selected snippet to edit or delete it. |
+| `15% of (80 + 20)` | Calculate as you type. Try `2^8` or start with `=` to stay in the calculator. |
+| `? c++ string view` | Search the web in your default browser. Only **Enter** or a click sends the search. |
+| `minimize` | **Minimize Others** keeps the current app's windows in place and minimises every other app. |
+| `show desktop` | Show the desktop or bring your windows back, like **Win+D**. |
+| `>` | Browse commands, including **Left Half**, **Right Half**, **Clipboard History**, **Emoji & Symbols** and **Take Screenshot**. |
+
+For snippets and calculator answers, **Enter** copies the text. **Ctrl+Enter** also pastes it into the app you came from.
+To save a snippet, press **Ctrl+N**, give it a name, press **Tab**, type or paste the text and press **Ctrl+Enter**.
+DockBar stores snippets as plain text in your Windows user settings. Don't save passwords or API keys there.
+
+Web searches use the browser's search engine in Chrome, Edge, Brave, Vivaldi, Chromium and Firefox. If DockBar can't
+identify one of those browsers, it opens DuckDuckGo in your default browser.
 
 DockBar searches your pins, open windows, Start menu, Store apps and common settings. It indexes up to 100,000 local
 file and folder names in your user folder, including Desktop, Documents and Downloads. It skips hidden and online-only
@@ -96,7 +118,7 @@ was more than 30 seconds ago.
   <img src="docs/img/settings-day.webp" alt="DockBar's Settings window, showing eight themes, next to a dock on the left of the screen">
 </picture>
 
-Choose **DockBar Settings…** from the Apple menu, right-click the dock, or open DockBar again.
+Choose **DockBar Settings…** from the DockBar icon, the Apple menu or the dock divider's right-click menu, or open DockBar again.
 
 | Page | What you can change |
 | --- | --- |

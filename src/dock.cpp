@@ -41,6 +41,7 @@ static struct Dock {
     vector<ItemPtr> items;
     std::map<wstring, size_t> runningOrder;
     vector<Overlay> overlays;   // most recently set first, independent of window focus
+    Backdrop backdrop;          // shared with the preview panel
     vector<DWORD> glass;        // blurred wallpaper behind the dock, along the whole screen edge
     RECT glassAt{};
     int capW = 0, skinH = 0, skinPad = 0;
@@ -54,6 +55,7 @@ static struct Dock {
     float mouse = 0;            // last hover position along the dock
     bool hover = false, atEdge = false;
     double leftAt = 0;
+    double previewsAt = 0, previewsUntil = 0; // dwell on one icon, then allow a diagonal move to its previews
     float left = 0, right = 0;  // panel extents along the dock
     ItemPtr hot, press, drag, menuFor;
     Grab grab = G_NONE;
@@ -278,7 +280,7 @@ static void place() {
     if (D.edge == EDGE_BOTTOM) { g.top = D.mr.bottom - b; g.bottom = D.mr.bottom - a; }
     else if (D.edge == EDGE_LEFT) { g.left = D.mr.left + a; g.right = D.mr.left + b; }
     else { g.left = D.mr.right - b; g.right = D.mr.right - a; }
-    static Backdrop bd;
+    Backdrop& bd = D.backdrop;
     static wstring sig;
     RECT whole = monInfo(D.mon).rcMonitor;
     if (!D.live || !EqualRect(&bd.mon, &whole)) {
@@ -310,6 +312,7 @@ static void place() {
 }
 void dockLayout() {
     if (!D.hwnd) return;
+    closePreviews();
     if (D.edge != gP.edge) { D.hot = D.released = nullptr; D.hover = false; D.mag = {}; }
     D.edge = gP.edge;
     D.mon = dockMonitor();
@@ -390,6 +393,7 @@ void dockRefreshApps() {
     }
     float cell = D.cell;
     if (alive != was) { fitCell(); if (cell != D.cell) place(); }
+    if (previewWindow()) updatePreviews(D.hot->wins);
     if (changed || !fresh.empty()) dockInvalidate();
 }
 
@@ -511,7 +515,7 @@ static void render(double now = nowSec()) {
             drawItem(*g, *D.drag, box(image.center - image.width / 2, image.base, image.width, image.width), image.alpha);
             if (out && D.drag->pinned) bubble(*g, L"Remove", image.center, image.base + image.width - 4 * s);
         } else if (out) bubble(*g, L"Remove", D.dragX, min(D.dragC, depth() - 44 * s));
-    } else if (D.hot && !D.hot->line() && D.mag.value > .55f && !D.preview && !menuOpen() && D.hide.value < .5f) {
+    } else if (D.hot && !D.hot->line() && D.hot->wins.size() < 2 && D.mag.value > .55f && !D.preview && !menuOpen() && D.hide.value < .5f) {
         float alpha = min(1.f, (D.mag.value - .55f) / .35f);
         bubble(*g, D.hot->kind == K_TRASH ? L"Recycle Bin" : D.hot->pin.name, D.hot->x + D.hot->slide.value + D.hot->w / 2,
                base + D.hot->w - 2 * s + bounceY(*D.hot, now), alpha);
@@ -546,9 +550,25 @@ bool dockTick(double dt) {
             over = w == D.hwnd || D.drag || (was && mc <= gap() + glassH() && !w);
         }
     }
+    if (HWND h = previewWindow()) {
+        // Bridge the gap and the transparent padding at the top of the icon, even for a slow crossing.
+        RECT r;
+        GetWindowRect(h, &r);
+        LONG bridge = std::lround(18 * D.s);
+        if (!vertical()) r.bottom += bridge;
+        else if (D.edge == EDGE_LEFT) r.left -= bridge;
+        else r.right += bridge;
+        if ((over ? itemAt(mx) == D.hot : PtInRect(&r, p)) || GetCapture() == h) D.previewsUntil = now + .22;
+        if (now >= D.previewsUntil || menuOpen() || D.preview || (GetAsyncKeyState(VK_ESCAPE) & 0x8001)) closePreviews();
+        else over = true; // keep the dock up and its magnification anchored on the original icon
+    }
+    if (D.previewsUntil && !previewWindow()) {
+        D.previewsUntil = 0;
+        if (!over) D.hot = nullptr; // don't flash the icon label as the previews disappear
+    }
     if (sizing) { over = was; D.hot = nullptr; }
     else if (menuOpen() && D.menuFor) over = was;
-    else if (over && !D.drag) {
+    else if (over && !D.drag && !previewWindow()) {
         if (!was || (mx != D.mouse && gP.magnify) || itemAt(mx) != D.hot) D.dirty = true;
         D.mouse = mx;
     }
@@ -560,6 +580,19 @@ bool dockTick(double dt) {
     if (was && !over) { D.leftAt = now; D.dirty = true; }
     if (!over && !(menuOpen() && D.menuFor) && D.mag.value <= .55f && D.hot) { D.hot = nullptr; D.dirty = true; }
     if (D.preview) D.mouse = length() / 2;
+
+    // dockPoll wakes us while hovering, even when the animation has settled.
+    if (!over || D.press || D.grab || D.preview || menuOpen()) D.previewsAt = 0;
+    else if (D.previewsAt && now >= D.previewsAt && D.hot && D.hot->wins.size() > 1 && itemAt(mx) == D.hot) {
+        D.previewsAt = 0;
+        if (!((GetAsyncKeyState(VK_LBUTTON) | GetAsyncKeyState(VK_RBUTTON) | GetAsyncKeyState(VK_MBUTTON)) & 0x8000)) {
+            float top = max(gap() + glassH(), iconBase() + D.hot->w);
+            auto q = at(D.hot->x + D.hot->w / 2, top + 6 * D.s);
+            openPreviews(D.hot->wins, iconFor(*D.hot), {D.x + (LONG)q.X, D.y + (LONG)q.Y}, D.mr, D.s, D.backdrop);
+            D.previewsUntil = now + .22;
+            D.dirty = true;
+        }
+    }
 
     bool magnify = (over && !D.drag && !sizing) || D.preview;
     if (D.mag.step(magnify ? 1.f : 0.f, 36, dt)) D.dirty = busy = true;
@@ -595,7 +628,11 @@ bool dockTick(double dt) {
         computeLayout();
         if (D.drag) dragMove(p);
         // The previous frame can be an entire icon behind during a fast sweep.
-        if (over && !D.drag && !sizing && !D.preview && !D.menuFor) D.hot = itemAt(D.mouse);
+        if (over && !D.drag && !sizing && !D.preview && !D.menuFor && !previewWindow()) {
+            ItemPtr i = itemAt(D.mouse);
+            if (!was || i != D.hot) D.previewsAt = now + .30;
+            D.hot = i;
+        }
         render(now);
         // A pointer sweep still needs display pacing after the magnification spring settles.
         if (over || D.drag) busy = true;
@@ -619,6 +656,7 @@ void dockPoll() {
 }
 void dockSetHidden(bool h) {
     if (!D.hwnd || h == D.hidden) return;
+    closePreviews();
     D.hidden = h;
     D.hot = nullptr;
     D.hover = false;
@@ -683,6 +721,9 @@ static void contextMenu(const ItemPtr& i) {
     if (!i || i->line()) {
         v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (i && i->kind == K_SEP) v.push_back(mi(L"Remove Separator", [i] { i->dying = true; persist(); dockInvalidate(); }));
+        v.push_back(menuSep());
+        v.push_back(mi(L"DockBar Settings\u2026", showSettings));
+        v.push_back(mi(L"Turn Off DockBar", turnOff));
     } else if (i->kind == K_TRASH) {
         v.push_back(mi(L"Open", [] { openUri(L"shell:RecycleBinFolder"); }));
         v.push_back(menuSep());
@@ -700,16 +741,11 @@ static void contextMenu(const ItemPtr& i) {
         v.push_back(mi(i->wins.empty() || i->launchpad() ? L"Open" : L"Open New Window", [i] { openNew(i); }));
         v.push_back(mi(L"Keep in Dock", [i] { setPinned(i, !i->pinned); }, i->pinned));
         v.push_back(mi(L"Change Icon\u2026", [i] { pickIcon(i->pin.key()); }));
-        v.push_back(menuSep());
-        v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (!i->wins.empty()) {
             v.push_back(menuSep());
             v.push_back(mi(L"Quit", [i] { for (HWND h : i->wins) PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0); }));
         }
     }
-    v.push_back(menuSep());
-    v.push_back(mi(L"DockBar Settings\u2026", showSettings));
-    if (!i || i->line()) v.push_back(mi(L"Turn Off DockBar", turnOff));
     G::PointF q = at(i ? i->x + i->w / 2 : D.mouse, iconBase() + maxSize() + 6 * D.s);
     POINT a{D.x + (LONG)q.X, D.y + (LONG)q.Y};
     D.menuFor = i ? i : std::make_shared<Item>();
@@ -846,6 +882,10 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     // Where the pointer was when this happened. By now it may be elsewhere, and the window itself moves while dragging.
     DWORD mp = GetMessagePos();
     POINT p{GET_X_LPARAM(mp), GET_Y_LPARAM(mp)};
+    if (m == WM_LBUTTONDOWN || m == WM_RBUTTONUP || m == WM_MBUTTONUP || m == WM_DROPFILES) {
+        D.previewsAt = 0;
+        closePreviews();
+    }
     switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_SETCURSOR: {
@@ -945,6 +985,7 @@ void dockCreate() {
 }
 void dockDestroy() {
     if (!D.hwnd) return;
+    closePreviews();
     appbarRemove(D.hwnd);
     HWND h = D.hwnd;
     D.hwnd = nullptr;

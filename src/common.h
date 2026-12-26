@@ -191,15 +191,25 @@ struct MenuItem {
     std::function<void()> pin;               // adds a pin button at the end of the row
     bool pinned = false;
     std::function<void(G::Graphics&, G::RectF)> preview;
+    HMENU submenu = nullptr;                 // a tray app's native submenu
+    bool bold = false;                       // its default command
 };
 MenuItem menuSep();
 enum MenuPlace { MENU_BELOW, MENU_ABOVE, MENU_RIGHT, MENU_LEFT };
 void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::function<void()> onClose = nullptr);
 void updateMenu(vector<MenuItem> items);     // new contents for the open menu
+void watchTrayMenu(DWORD pid, POINT click);
+void trayMenuSeen(HWND popup);
 void closeMenu();
 bool menuOpen();
 bool menuKeyDown(WPARAM key);
 void menuPoll();                             // closes the menu on outside click or Esc
+
+// ---------- previews.cpp ----------
+HWND previewWindow();                        // the non-activating window above a grouped dock icon
+void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT monitor, float scale, const Backdrop& backdrop);
+void updatePreviews(const vector<HWND>& windows);
+void closePreviews();
 
 // ---------- cursor.cpp ----------
 const wchar_t* cursorName();
