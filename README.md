@@ -104,11 +104,13 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Appearance | Eight themes, and how clear the dock and menu bar are |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
+| Cursor & Keyboard | A Mac arrow in three sizes or your own cursor, and [Mac keyboard shortcuts](#mac-keyboard-shortcuts) |
 | General | Whether DockBar starts with Windows, and a reset |
 
 ## Mac keyboard shortcuts
 
-These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt then works like the Command key:
+These are off until you turn them on in Settings, under **Cursor & Keyboard**, or choose **Mac Keyboard Shortcuts** in the
+Apple menu. Alt then works like the Command key:
 
 | Press | What it does |
 | --- | --- |
@@ -124,12 +126,13 @@ you share a keyboard through Deskflow, they pause while another computer has it.
 
 ## Custom cursors
 
-Right-click the dock's divider and select **Choose Cursor…**. Open a Windows cursor (`.cur`) or animated cursor
-(`.ani`) to use it immediately. DockBar keeps a local copy. Choose **Custom Cursor** to use it again after switching
-styles, or **Choose Cursor…** to replace it.
+Choose a cursor in Settings, under **Cursor & Keyboard**, or right-click the dock's divider for the same choices.
 
-Right-click the dock's divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**. This changes
-the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
+To use your own, select **Choose Cursor…** and open a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps
+a local copy. Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
+
+**Mac Cursor**, **Large Mac Cursor** and **Extra Large Mac Cursor** change the normal arrow across Windows. Text, link and
+resize pointers keep their usual shapes.
 
 Choose **Windows Cursor** to switch back. Turning DockBar off brings your own cursor back too.
 

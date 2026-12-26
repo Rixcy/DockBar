@@ -6,6 +6,9 @@
 
 HINSTANCE gInst;
 HWND gCtl;
+std::atomic<bool> gOn{true};
+void settingsRefresh() {}
+SmallIcon smallIcon(HICON, bool) { return {}; }
 static std::map<wstring, DWORD> settings;
 static wstring testDir;
 wstring dataDir() { return testDir; }
@@ -157,6 +160,15 @@ int main() {
     settings[L"CursorActive"] = 2;
     cursorStart();
     CHECK(reloads == 4 && !preference() && !settings[L"CursorActive"]);
+    // Choices made in Settings while DockBar is off wait until it is on.
+    int applied = replacements;
+    gOn = false;
+    menu(0)[2].fn();
+    CHECK(menu(2).size() && preference() == 2 && replacements == applied && !settings[L"CursorActive"]);
+    gOn = true;
+    cursorStart();
+    CHECK(replacements == applied + 1 && menu(2).size());
+    menu(2)[0].fn();
     testImport();
     G::GdiplusShutdown(token);
     std::puts("Passed cursor artwork, hotspots, choices, restart, recovery and failure paths");

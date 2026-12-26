@@ -198,11 +198,12 @@ static void checkFullscreen() {
 void toggleMacKeys() {
     bool on = !macKeysOn();
     if (!on) macKeysStop();
-    else if (!macKeysStart()) {
+    else if (gOn && !macKeysStart()) {
         MessageBoxW(nullptr, L"Windows did not let DockBar read the keyboard, so the Mac shortcuts stay off.", APP_NAME, MB_ICONWARNING | MB_SETFOREGROUND);
         return;
     }
     regSet(L"MacKeys", on);
+    settingsRefresh();
 }
 
 void turnOn() {
@@ -301,7 +302,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         std::unique_ptr<FilePick> p((FilePick*)l);
         if (p->path.empty()) return 0;
         if (p->kind == PickKind::Icon) setCustomIcon(p->key, p->path);
-        else if (gOn) importCursor(p->path);
+        else importCursor(p->path);
         return 0;
     }
     case WM_TRASH_STATE: dockTrash(w != 0); return 0;
