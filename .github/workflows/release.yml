@@ -1,0 +1,19 @@
+# Builds DockBar.exe from this source and attaches it to a release. Run it by pushing a tag, such as v2.0.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
+      - run: ./build.sh
+      - run: |
+          echo "SHA-256 of DockBar.exe: \`$(sha256sum DockBar.exe | cut -d' ' -f1)\`" > notes.md
+          gh release create "$GITHUB_REF_NAME" DockBar.exe --title "DockBar ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
