@@ -339,7 +339,7 @@ static void pageBar(Paint& p) {
     if (gP.barItems & BAR_BATTERY) item(p, L"Battery percentage", nullptr, BAR_PERCENT);
     item(p, L"Sound", nullptr, BAR_SOUND);
     item(p, L"Network", nullptr, BAR_NET);
-    item(p, L"Search", nullptr, BAR_SEARCH);
+    item(p, L"Search", L"Opens Spotlight. Right-click for Windows Search.", BAR_SEARCH);
     item(p, L"Quick Settings", nullptr, BAR_CONTROL);
     p.end();
     p.heading(L"Clock");

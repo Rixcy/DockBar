@@ -25,6 +25,8 @@ void appbarRemove(HWND) {}
 void turnOff() {}
 void toggleMacKeys() {}
 bool macKeysOn() { return false; }
+void toggleSpotlight() {}
+void closeSpotlight() {}
 void wake() {}
 bool startsWithWindows() { return false; }
 void setStartWithWindows(bool) {}

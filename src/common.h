@@ -31,7 +31,8 @@ enum {
     WM_TRAY,                    // tray icon callback
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
-    WM_FILE_PICKED              // lParam = FilePick*, from the file picker's thread
+    WM_FILE_PICKED,             // lParam = FilePick*, from the file picker's thread
+    WM_SPOTLIGHT                // Alt+Space, posted by the keyboard thread
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
@@ -265,6 +266,11 @@ bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 bool macKeysOn();
 bool macKeysStart();                         // false if Windows refused the keyboard hook
 void macKeysStop();
+
+// ---------- spotlight.cpp ----------
+void toggleSpotlight();
+void closeSpotlight();
+void spotlightRefresh();                     // an icon has arrived
 
 // ---------- flyout.cpp ----------
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar

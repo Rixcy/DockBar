@@ -6,7 +6,7 @@
 struct Shortcut {
     WORD key;
     bool shift;                  // pressed together with Alt
-    vector<vector<WORD>> send;   // key combinations, one after another; empty means minimise the window
+    vector<vector<WORD>> send;   // key combinations, one after another; empty for actions DockBar handles itself
     bool once = false;           // ignore auto-repeat, so holding the key cannot close or open several things
     bool shiftInTerminal = false;
 };
@@ -40,6 +40,7 @@ static const Shortcut SHORTCUTS[] = {
     {VK_UP, false, {{C, VK_HOME}}},
     {VK_DOWN, false, {{C, VK_END}}},
     {VK_BACK, false, {{SH, VK_HOME}, {VK_BACK}}},
+    {VK_SPACE, false, {}, true},
 };
 
 static std::thread sThread;
@@ -66,6 +67,7 @@ static void perform(const Shortcut& s) {
     if (s.send.empty()) {
         tap(mask);
         sendKeyEvents(e);
+        if (s.key == VK_SPACE) { PostMessageW(gCtl, WM_SPOTLIGHT, 0, 0); return; }
         HWND w = front ? GetAncestor(front, GA_ROOTOWNER) : nullptr;
         if (w && isAppWindow(w)) ShowWindowAsync(w, SW_MINIMIZE);
         return;
