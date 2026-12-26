@@ -34,13 +34,19 @@ static HICON countIcon(const wchar_t* text) {
     return icon;
 }
 
-static void setupDock(HWND app) {
-    D.s = 2;
+static void layout(int edge, float scale) {
+    D.edge = edge;
+    D.s = scale;
     D.cell = 58 * D.s;
-    D.surf.ensure(460, 168);
+    int length = (int)(230 * scale), depth = (int)(84 * scale);
+    D.surf.ensure(vertical() ? depth : length, vertical() ? length : depth);
     D.glassAt = {0, 0, D.surf.w, D.surf.h};
     D.glass.assign(D.surf.w * D.surf.h, 0xff525575);
     makeSkin();
+    computeLayout();
+}
+
+static void setupDock(HWND app) {
     for (int art : {201, 207, 202}) {
         auto i = std::make_shared<Item>();
         i->appear = 1;
@@ -49,7 +55,7 @@ static void setupDock(HWND app) {
         D.items.push_back(i);
         iconArrived(new IconResult{i->pin.key(), gP.iconStyle, 0, artTile(art)});
     }
-    computeLayout();
+    layout(EDGE_BOTTOM, 2);
 }
 
 static vector<DWORD> frame(const wstring& file = L"") {
@@ -79,6 +85,8 @@ int wmain(int argc, wchar_t** argv) {
         return CreateWindowExW(0, cls, L"Sample", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, nullptr, nullptr, gInst, nullptr);
     };
     HWND app = window(L"STATIC"), second = window(L"STATIC");
+    ShowWindow(app, SW_SHOWNOACTIVATE);
+    ShowWindow(second, SW_SHOWNOACTIVATE);
     trayStart();
     HWND tray = FindWindowW(L"Shell_TrayWnd", nullptr);
     HWND band = (HWND)GetPropW(tray, L"TaskbandHWND");
@@ -86,11 +94,13 @@ int wmain(int argc, wchar_t** argv) {
     SetWindowLongPtrW(listener, GWLP_WNDPROC, (LONG_PTR)explorer);
     SetPropW(real, L"TaskbandHWND", listener);
     trayPoll();
-    check(band && explorerTray() == real, "DockBar advertises its own taskband beside Explorer");
+    check(tray && band && real && listener && FindWindowW(L"Shell_TrayWnd", nullptr) == tray && explorerTray() == real,
+          "DockBar advertises its own taskband beside Explorer");
     check(SendMessageW(band, WM_USER + 80, (WPARAM)app, 0) == 42, "other taskband calls keep Explorer's reply");
 
     bool messages = argc > 1 && wstring(argv[1]) == L"--messages";
-    wstring folder = argc > 1 + messages ? argv[1 + messages] : L"";
+    int path = messages ? 2 : 1;
+    wstring folder = argc > path ? argv[path] : L"";
     ITaskbarList3* taskbar = nullptr;
     if (!messages && (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar))) ||
                       FAILED(taskbar->HrInit()))) return 2;
@@ -120,11 +130,32 @@ int wmain(int argc, wchar_t** argv) {
     check(frame() == eight, "a new count replaces the old one");
     set(app, nullptr);
     check(frame() == plain && cleared == 2, "clearing removes the badge from both taskbars");
+    for (int edge : {EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT}) {
+        layout(edge, edge == EDGE_BOTTOM ? 1.f : 1.5f);
+        auto before = frame();
+        set(app, L"3");
+        auto after = frame();
+        G::RectF r = box(target.x, iconBase(), target.w, target.w);
+        bool inside = true;
+        for (int y = 0; y < D.surf.h; y++) for (int x = 0; x < D.surf.w; x++) {
+            int p = y * D.surf.w + x;
+            if (before[p] != after[p])
+                inside &= x >= r.X + r.Width / 2 && x < r.GetRight() && y >= r.Y - 1 && y < r.Y + r.Height / 2;
+        }
+        check(inside && before != after, "only the app's upper-right corner changes");
+        set(app, nullptr);
+    }
     gP.dots = 0;
     auto noDots = frame();
     set(app, L"3");
     check(frame() != noDots, "badges work with running dots off");
+    D.drag = D.items[1];
+    D.dragX = target.x + target.w / 2;
+    D.dragC = D.cell * .6f;
+    auto dragged = frame();
     DestroyWindow(app);
+    check(frame() != dragged, "dragging carries the badge with the icon");
+    D.drag = nullptr;
     check(frame() == noDots, "an app that exits without clearing leaves no badge");
     if (taskbar) taskbar->Release();
     trayStop();

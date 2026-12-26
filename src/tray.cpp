@@ -45,24 +45,22 @@ static LRESULT toExplorer(UINT m, WPARAM w, LPARAM l) { return forward(explorerT
 static const wchar_t* TASKBAND = L"TaskbandHWND";
 static LRESULT CALLBACK bandProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m < WM_USER || m >= 0xC000) return DefWindowProcW(h, m, w, l);
-    if (m == WM_USER + 79) dockOverlay((HWND)w, (HICON)l); // SetOverlayIcon: the icon belongs to the sender until it returns
-    HWND real = (HWND)GetPropW(explorerTray(), TASKBAND);
+    if (m == WM_USER + 79) dockOverlay((HWND)w, (HICON)l); // SetOverlayIcon: the sender may destroy the icon on return
+    HWND tray = explorerTray();
+    HWND real = tray ? (HWND)GetPropW(tray, TASKBAND) : nullptr;
     if (!real || real == h) return 0;
     if (m == WM_USER + 64 || m == WM_USER + 65) return PostMessageW(real, m, w, l); // progress updates are posted
     return forward(real, m, w, l);
 }
 
-static void startBand(HWND tray) {
+static bool startBand(HWND tray) {
     WNDCLASSW wc{};
     wc.lpfnWndProc = bandProc;
     wc.hInstance = gInst;
     wc.lpszClassName = L"DockBarTaskband";
     RegisterClassW(&wc);
     HWND band = CreateWindowExW(0, wc.lpszClassName, L"", WS_CHILD, 0, 0, 0, 0, tray, nullptr, gInst, nullptr);
-    if (!band || !SetPropW(tray, TASKBAND, band)) return;
-    // Give already open apps a chance to send their current overlay, just as after an Explorer restart.
-    UINT created = RegisterWindowMessageW(L"TaskbarButtonCreated");
-    if (created) for (HWND h : appWindows()) SendNotifyMessageW(h, created, 0, 0);
+    return band && SetPropW(tray, TASKBAND, band);
 }
 
 // ---------- Pinned icons ----------
@@ -278,14 +276,17 @@ void trayStart() {
     if (!sTray) return;
     ChangeWindowMessageFilterEx(sTray, WM_COPYDATA, MSGFLT_ALLOW, nullptr); // Store apps run with fewer rights
     trayPoll();
-    startBand(sTray);
-    // Programs already running add their icons again when they hear this, as they do when Explorer restarts.
-    EnumWindows([](HWND h, LPARAM) -> BOOL {
+    // As after an Explorer restart, ask for tray icons first and then for each taskbar button's overlay.
+    UINT button = startBand(sTray) ? RegisterWindowMessageW(L"TaskbarButtonCreated") : 0;
+    EnumWindows([](HWND h, LPARAM button) -> BOOL {
+        static UINT created = RegisterWindowMessageW(L"TaskbarCreated");
         DWORD pid = 0;
         GetWindowThreadProcessId(h, &pid);
-        if (pid != GetCurrentProcessId()) SendNotifyMessageW(h, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+        if (pid == GetCurrentProcessId()) return TRUE;
+        if (created) SendNotifyMessageW(h, created, 0, 0);
+        if (button && isAppWindow(h)) SendNotifyMessageW(h, (UINT)button, 0, 0);
         return TRUE;
-    }, 0);
+    }, button);
 }
 void trayStop() {
     if (!sTray) return;
