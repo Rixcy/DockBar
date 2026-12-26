@@ -152,6 +152,7 @@ struct SmallIcon {
     bool mono = false;      // one flat grey, white or black: drawn in the text colour so it always shows up
 };
 SmallIcon smallIcon(HICON h, bool tintMono = true);
+IconPtr dockBadge(const SmallIcon& image); // null keeps a non-standard overlay as supplied
 void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha = 1);
 
 // ---------- apps.cpp ----------
