@@ -60,12 +60,16 @@ static void logo(G::Graphics& g, float cx, float cy, float h, G::Color c) {
     p.AddBeziers(leaf, ARRAYSIZE(leaf));
     p.CloseFigure();
     G::Matrix m;
-    m.Translate(cx, cy);
+    // Use integer pixel centres and apply the half-pixel offset here. Wine ignores PixelOffsetModeHalf for filled paths.
+    m.Translate(cx - .5f, cy - .5f);
     m.Scale(h / 24, h / 24);
     m.Translate(-12, -14.12f);
     p.Transform(&m);
     G::SolidBrush b(c);
+    auto offset = g.GetPixelOffsetMode();
+    g.SetPixelOffsetMode(G::PixelOffsetModeNone);
     g.FillPath(&b, &p);
+    g.SetPixelOffsetMode(offset);
 }
 static G::Color fade(G::Color c, int a) { return G::Color((BYTE)a, c.GetR(), c.GetG(), c.GetB()); }
 
