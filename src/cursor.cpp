@@ -46,6 +46,8 @@ static const struct {
 
 static constexpr DWORD custom = ARRAYSIZE(styles);
 
+static const wchar_t* customName = L"Custom Cursor";
+
 static wstring cursorFolder() { return dataDir() + L"\\Icons"; }
 
 static wstring savedCursor() {
@@ -59,6 +61,16 @@ static wstring savedCursor() {
 static DWORD preference() {
     DWORD style = regGet(L"CursorStyle", 0);
     return style <= custom ? style : 0;
+}
+
+static DWORD selectedCursor() {
+    return gOn ? regGet(L"CursorActive", 0) : preference();
+}
+
+const wchar_t* cursorName() {
+    DWORD active = selectedCursor();
+    if (active == custom) return customName;
+    return styles[active < custom ? active : 0].label;
 }
 
 // Only reload the user's saved scheme if DockBar took over the arrow.
@@ -99,6 +111,8 @@ void cursorSelect(DWORD style) { // while DockBar is off, only remembers the cho
     else if (!regSet(L"CursorStyle", style)) warn(L"DockBar could not save the cursor choice for next time.");
     settingsRefresh();
 }
+
+void resetCursor() { cursorSelect(0); }
 
 void importCursor(const wstring& path) {
     wstring ext = lower(path.substr(min(path.rfind(L'.'), path.size())));
@@ -156,8 +170,9 @@ void drawCursorOption(G::Graphics& g, DWORD i, float cx, float cy) {
     g.DrawImage(image.bmp.get(), G::RectF(cx - side / 2, cy - side / 2, side, side));
 }
 
-void addCursorOptions(vector<MenuItem>& items) {
-    DWORD active = gOn ? regGet(L"CursorActive", 0) : preference();
+vector<MenuItem> cursorOptions() {
+    vector<MenuItem> items;
+    DWORD active = selectedCursor();
     for (DWORD i = 0; i < ARRAYSIZE(styles); ++i) {
         MenuItem item;
         item.text = styles[i].label;
@@ -171,7 +186,7 @@ void addCursorOptions(vector<MenuItem>& items) {
     }
     if (fileExists(savedCursor())) {
         MenuItem item;
-        item.text = L"Custom Cursor";
+        item.text = customName;
         item.checked = active == custom;
         item.fn = [] { cursorSelect(custom); };
         items.push_back(std::move(item));
@@ -180,4 +195,5 @@ void addCursorOptions(vector<MenuItem>& items) {
     choose.text = L"Choose Cursor\u2026";
     choose.fn = [] { pickFile(PickKind::Cursor); };
     items.push_back(std::move(choose));
+    return items;
 }

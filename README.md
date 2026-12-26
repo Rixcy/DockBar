@@ -19,7 +19,7 @@
    trust it, choose **More info**, then **Run anyway**.
 3. Choose **OK**. Your dock and menu bar appear, with the Settings window open. From then on, DockBar starts with Windows.
 
-DockBar doesn't need admin rights, and it never goes online. It installs to `%LOCALAPPDATA%\Programs\DockBar`. If Smart
+DockBar doesn't need admin rights. It installs to `%LOCALAPPDATA%\Programs\DockBar`. If Smart
 App Control is on, Windows may block DockBar without offering a way round it.
 
 ## Get your taskbar back
@@ -42,7 +42,7 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drop** a program or shortcut on the dock to keep it there. Drop a file on an app to open it with that app.
 - **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…**, **Add Separator** and **Quit**.
 - **Drag the divider** to resize the dock, or the empty glass at either end to move it to another side of the screen.
-- **Right-click the divider** to lock the dock, move it or hide it automatically.
+- **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
 The dock shows the badge an app sends to its Windows taskbar button, such as Discord's unread count. If DockBar can't
 read the badge image, it shows a red dot. Apps that were already open may send their badge only when the count changes
@@ -101,11 +101,17 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Page | What you can change |
 | --- | --- |
 | Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
-| Appearance | Eight themes, and how clear the dock and menu bar are |
+| Appearance | Eight themes, dock and menu bar transparency |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
 | Cursor & Keyboard | A Mac arrow in three sizes or your own cursor, and [Mac keyboard shortcuts](#mac-keyboard-shortcuts) |
-| General | Whether DockBar starts with Windows, and a reset |
+| General | Update checks, starting with Windows, and a reset |
+
+### Check for updates
+
+In **General**, choose **Check for Updates** next to the version number. DockBar only contacts GitHub when you ask
+it to check. If a newer version is available, choose **View Release on GitHub** to read the changes and download
+`DockBar.exe`. Open the download to install it.
 
 ## Mac keyboard shortcuts
 
@@ -126,7 +132,7 @@ you share a keyboard through Deskflow, they pause while another computer has it.
 
 ## Custom cursors
 
-Choose a cursor in Settings, under **Cursor & Keyboard**, or right-click the dock's divider for the same choices.
+Choose a cursor in Settings, under **Cursor & Keyboard**.
 
 To use your own, select **Choose Cursor…** and open a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps
 a local copy. Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
