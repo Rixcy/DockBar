@@ -1,4 +1,4 @@
-// The website on Cloudflare. Every push to main deploys docs/ as it is, with no build step.
+// Cloudflare deploys docs/ as is when a push to main changes docs/ or wrangler.jsonc.
 {
   "name": "dockbar",
   "compatibility_date": "2026-12-01",
