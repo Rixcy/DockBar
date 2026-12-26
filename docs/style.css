@@ -21,13 +21,13 @@
 	--tint: 250 250 250; --mix: 0%; --own: #0f6fd6; --on-own: #fff; --solid: rgb(247 250 251 / .95);
 	--w-bg: #f3f7f8; --w-side: #e6eef0; --w-card: #fff; --w-line: rgb(12 34 51 / .12); --w-text: #0c2233; --w-soft: #516471; --w-track: rgb(12 34 51 / .17);
 	--menu: var(--w-bg); --menu-key: rgb(12 34 51 / .66); --menu-edge: rgb(0 0 0 / .19); --menu-line: rgb(0 0 0 / .14);
-	--tip: rgb(240 240 243 / .96); --tip-text: #1c1c1e; --dot: rgb(20 20 24 / .78); --divider: rgb(0 0 0 / .26); --rim: rgb(255 255 255 / .47);
+	--tip: rgb(245 245 247 / .94); --tip-text: #1c1c1e; --dot: rgb(20 20 24 / .78); --divider: rgb(0 0 0 / .26); --rim: .60;
 }
 [data-tone=dark], [data-look=graphite], [data-look=midnight], [data-look=ocean], [data-look=plum] {
 	--tint: 28 28 30; --mix: 0%; --own: #4aa8f7; --on-own: #071a28; --solid: rgb(22 37 49 / .95);
 	--w-bg: #0f1d27; --w-side: #0b1720; --w-card: #172a36; --w-line: rgb(255 255 255 / .12); --w-text: #eaf3f5; --w-soft: #9db2bc; --w-track: rgb(255 255 255 / .2);
 	--menu: var(--w-card); --menu-key: rgb(234 243 245 / .62); --menu-edge: rgb(255 255 255 / .24); --menu-line: rgb(255 255 255 / .18);
-	--tip: rgb(52 52 56 / .96); --tip-text: #f5f5f7; --dot: rgb(255 255 255 / .86); --divider: rgb(255 255 255 / .26); --rim: rgb(255 255 255 / .2);
+	--tip: rgb(47 47 51 / .94); --tip-text: #f5f5f7; --dot: rgb(255 255 255 / .86); --divider: rgb(255 255 255 / .26); --rim: .39;
 }
 [data-look=graphite] { --tint: 74 76 82; --own: #8a8f9a; }
 [data-look=midnight] { --tint: 16 22 58; --own: #5e7cff; }
@@ -111,28 +111,30 @@ a:hover { text-decoration-thickness: 2px; }
 .dock img { display: block; width: 100%; height: 100%; padding: 9%; filter: drop-shadow(0 1.500px 1.500px rgb(0 0 0 / .3)); -webkit-user-drag: none; user-select: none; }
 .dock img.loose { padding: 0; }
 .dock .panel {
-	position: absolute; left: 0; bottom: 0; height: calc(var(--cell) + 9px); border-radius: calc(var(--cell) * .31);
+	position: absolute; left: 0; bottom: 0; height: calc(var(--cell) + 9px); border-radius: calc((var(--cell) + 9px) * .36);
 	background: rgb(var(--tint) / var(--dock-alpha, .45)); -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
-	box-shadow: inset 0 0 0 1px var(--rim), 0 0 1px 1px rgb(0 20 30 / .07), 0 6px 22px rgb(0 20 30 / .14);
+	box-shadow: inset 0 0 0 1px rgb(255 255 255 / calc(var(--rim) * .36)), inset 0 1px 0 rgb(255 255 255 / calc(var(--rim) * .8)),
+		inset 0 0 5px 2px rgb(255 255 255 / calc(var(--rim) * .16)), 0 2px 7px rgb(0 0 0 / .26);
 	transition: background-color 200ms;
 }
 /* DockBar's glass only ever has wallpaper behind it. Over text, the page's bar and dock turn solid to stay readable. */
 .text-above .menubar, .text-below .live .panel { background-color: var(--solid); }
 .dock .tip {
-	position: absolute; left: 0; bottom: 0; padding: 0 12px; height: 27px; border-radius: 7px; background: var(--tip); color: var(--tip-text);
+	position: absolute; left: 0; bottom: 0; padding: 0 11px; height: 27px; border-radius: 9px; background: var(--tip); color: var(--tip-text);
 	font: 500 13px/27px Inter, sans-serif; white-space: nowrap; pointer-events: none; opacity: 0;
 	filter: drop-shadow(0 1px 3px rgb(0 0 0 / .22));
 }
-.dock .tip::after { content: ''; position: absolute; left: 50%; bottom: -5.500px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--tip); }
+.dock .tip::after { content: ''; position: absolute; left: calc(50% + var(--arrow, 0px)); bottom: -5.500px; margin-left: -6px; border: 6px solid transparent; border-bottom: 0; border-top-color: var(--tip); }
 .live { position: fixed; z-index: 15; inset: auto 0 max(6px, env(safe-area-inset-bottom)); height: 67px; pointer-events: none; transition: transform 380ms var(--ease); }
 .live[data-edge=left] { inset: 28px auto 0 6px; width: 67px; height: auto; }
 .live[data-edge=right] { inset: 28px 6px 0 auto; width: 67px; height: auto; }
 .live :is(a, button) { pointer-events: auto; }
+.live :is(a, button):active img { filter: brightness(.72) drop-shadow(0 1.5px 1.5px rgb(0 0 0 / .3)); }
 .live :focus-visible { outline: 0; }
 .js .dock ul { display: block; }
 .js .dock li { position: absolute; left: 0; bottom: 4.500px; }
 .js .dock :is(a, button) { position: absolute; bottom: 0; left: calc(var(--big) / -2); width: var(--big); height: var(--big); transform-origin: 50% 100%; will-change: transform; }
-.js .dock .sep { width: 1px; height: calc(var(--cell) - 15px); bottom: 12px; background: var(--divider); }
+.js .dock .sep { width: 1px; height: calc((var(--cell) + 9px) * .66); bottom: calc((var(--cell) + 9px) * .17); background: var(--divider); }
 .js .dock li:not(.sep)::after { content: ''; position: absolute; left: -2px; bottom: -2px; width: 4px; height: 4px; border-radius: 50%; background: var(--dot); opacity: 0; transition: opacity .2s; }
 .js .dock li.open::after { opacity: 1; }
 .no-dots .live li::after { visibility: hidden; }
@@ -143,14 +145,14 @@ a:hover { text-decoration-thickness: 2px; }
 .dock:is([data-edge=left], [data-edge=right]) :is(a, button) { top: calc(var(--big) / -2); bottom: auto; }
 .dock[data-edge=left] :is(a, button) { left: 0; transform-origin: 0 50%; }
 .dock[data-edge=right] :is(a, button) { left: auto; right: 0; transform-origin: 100% 50%; }
-.dock:is([data-edge=left], [data-edge=right]) .sep { width: calc(var(--cell) - 15px); height: 1px; }
-.dock[data-edge=left] .sep { left: 12px; }
-.dock[data-edge=right] .sep { right: 12px; }
+.dock:is([data-edge=left], [data-edge=right]) .sep { width: calc((var(--cell) + 9px) * .66); height: 1px; }
+.dock[data-edge=left] .sep { left: calc(var(--side) * .17); }
+.dock[data-edge=right] .sep { right: calc(var(--side) * .17); }
 .dock:is([data-edge=left], [data-edge=right]) li::after { top: -2px; }
 .dock[data-edge=right] :is(.panel, li::after, .tip) { left: auto; right: 0; }
 .dock[data-edge=right] li:not(.sep)::after { right: -2px; }
 .dock:is([data-edge=left], [data-edge=right]) .tip { top: 0; bottom: auto; }
-.dock:is([data-edge=left], [data-edge=right]) .tip::after { bottom: auto; top: 7.500px; margin: 0; border: 6px solid transparent; }
+.dock:is([data-edge=left], [data-edge=right]) .tip::after { bottom: auto; top: calc(7.5px + var(--arrow, 0px)); margin: 0; border: 6px solid transparent; }
 .dock[data-edge=left] .tip::after { left: -11.500px; border-right-color: var(--tip); }
 .dock[data-edge=right] .tip::after { left: auto; right: -11.500px; border-left-color: var(--tip); }
 
