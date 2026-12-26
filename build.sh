@@ -12,7 +12,8 @@ printf '%s\n' "${DOCKBAR_VERSION:-2.0}" | awk -F '[.]' '
   { for (i = 1; i <= NF; i++) if ($i !~ /^(0|[1-9][0-9]*)$/ || $i > 65535) exit 1
     printf "#define DOCKBAR_VERSION \"%s\"\n#define DOCKBAR_VERSION_NUM %d,%d,%d,%d\n", $0, $1, $2, $3, $4 }
 ' > "$O/dockbar-version.h" || { echo "Expected a numeric DockBar version such as v2.3.1" >&2; exit 1; }
-(cd src && ${P}windres -I "$OLDPWD/$O" app.rc -O coff -o "$OLDPWD/$O/app.o" 2>/dev/null) || ${P}windres -I "$O" -I src --include-dir src src/app.rc -O coff -o "$O/app.o"
+# A pipe starts cmd.exe on Windows, which loses the current directory on WSL shares.
+${P}windres --use-temp-file -I "$O" --include-dir src src/app.rc -O coff -o "$O/app.o"
 finish() { for p in $pids; do wait $p; done; pids=; }
 i=0
 for f in src/*.cpp; do # one per processor at a time: all of them together need about 7 GB of memory
