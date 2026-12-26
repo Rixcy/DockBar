@@ -46,6 +46,14 @@ static const struct {
 
 static constexpr DWORD custom = ARRAYSIZE(styles);
 
+static const wchar_t* customName = L"Custom Cursor";
+
+const wchar_t* cursorName() {
+    DWORD active = regGet(L"CursorActive", 0);
+    if (active == custom) return customName;
+    return styles[active < custom ? active : 0].label;
+}
+
 static wstring cursorFolder() { return dataDir() + L"\\Icons"; }
 
 static wstring savedCursor() {
@@ -97,7 +105,10 @@ static void warn(const wchar_t* message) {
 static void selectStyle(DWORD style) {
     if (!apply(style)) warn(L"Windows could not change the cursor.");
     else if (!regSet(L"CursorStyle", style)) warn(L"DockBar could not save the cursor choice for next time.");
+    settingsRefresh();
 }
+
+void resetCursor() { selectStyle(0); }
 
 void importCursor(const wstring& path) {
     wstring ext = lower(path.substr(min(path.rfind(L'.'), path.size())));
@@ -127,13 +138,15 @@ void importCursor(const wstring& path) {
     }
     if (!old.empty() && old != dest) DeleteFileW(old.c_str());
     if (!regSet(L"CursorStyle", custom)) warn(L"DockBar could not save the cursor choice for next time.");
+    settingsRefresh();
 }
 
 void cursorStart() {
     if (!apply(preference())) cursorRestore();
 }
 
-void addCursorOptions(vector<MenuItem>& items) {
+vector<MenuItem> cursorOptions() {
+    vector<MenuItem> items;
     DWORD active = regGet(L"CursorActive", 0);
     for (DWORD i = 0; i < ARRAYSIZE(styles); ++i) {
         MenuItem item;
@@ -148,7 +161,7 @@ void addCursorOptions(vector<MenuItem>& items) {
     }
     if (fileExists(savedCursor())) {
         MenuItem item;
-        item.text = L"Custom Cursor";
+        item.text = customName;
         item.checked = active == custom;
         item.fn = [] { selectStyle(custom); };
         items.push_back(std::move(item));
@@ -157,4 +170,5 @@ void addCursorOptions(vector<MenuItem>& items) {
     choose.text = L"Choose Cursor\u2026";
     choose.fn = [] { pickFile(PickKind::Cursor); };
     items.push_back(std::move(choose));
+    return items;
 }

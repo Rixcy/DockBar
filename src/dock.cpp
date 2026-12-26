@@ -557,30 +557,11 @@ static void addSeparator(const ItemPtr& after) {
     wake();
 }
 void dockAddSeparator() { if (D.hwnd) addSeparator(nullptr); }
-static void setPref(int Prefs::*f, int v) {
-    gP.*f = v;
-    savePrefs();
-    D.leftAt = nowSec();
-    dockLayout();
-    settingsRefresh();
-}
-static void addDockItems(vector<MenuItem>& v) {
-    v.push_back(mi(L"Magnification", [] { setPref(&Prefs::magnify, !gP.magnify); }, gP.magnify));
-    v.push_back(mi(L"Automatically Hide the Dock", [] { setPref(&Prefs::autoHide, !gP.autoHide); }, gP.autoHide));
-    v.push_back(mi(L"Lock the Dock", [] { setPref(&Prefs::locked, !gP.locked); }, gP.locked));
-    v.push_back(menuSep());
-    static const wchar_t* AT[3] = {L"Position on Bottom", L"Position on Left", L"Position on Right"};
-    for (int e : {EDGE_LEFT, EDGE_BOTTOM, EDGE_RIGHT}) v.push_back(mi(AT[e], [e] { setPref(&Prefs::edge, e); }, gP.edge == e));
-    v.push_back(menuSep());
-    addCursorOptions(v);
-}
 static void contextMenu(const ItemPtr& i) {
     vector<MenuItem> v;
     if (!i || i->line()) {
         v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (i && i->kind == K_SEP) v.push_back(mi(L"Remove Separator", [i] { i->dying = true; persist(); dockInvalidate(); }));
-        v.push_back(menuSep());
-        addDockItems(v);
     } else if (i->kind == K_TRASH) {
         v.push_back(mi(L"Open", [] { openUri(L"shell:RecycleBinFolder"); }));
         v.push_back(menuSep());
