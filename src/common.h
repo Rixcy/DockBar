@@ -171,8 +171,12 @@ bool pinMatchesExe(const Pin& p, const Ident& id);
 wstring appName(const Ident& id);
 Pin pinFromIdent(const Ident& id);
 bool pinFromFile(const wstring& path, Pin& out);
-vector<Pin> loadPins();
-void savePins(const vector<Pin>& pins);
+struct DockSlot {
+    Pin pin;
+    wstring runningKey; // only a position, never a launcher
+};
+vector<DockSlot> loadDockLayout();
+void saveDockLayout(const vector<DockSlot>& slots);
 void launchPin(const Pin& p, bool newWindow = false);
 void activateWindow(HWND h);
 bool launchElevatedAware(const wstring& file, const wstring& args, const wstring& dir);
