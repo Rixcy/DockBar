@@ -631,7 +631,7 @@ void pickFile(PickKind kind, const wstring& key) {
 }
 // Bilinear scaling straight into the window's pixels. This runs for every icon on every hover
 // frame, and is several times faster than GDI+ on a 4K screen.
-void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float alpha) {
+void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float alpha, bool pressed) {
     if (!ic || size < 1 || !s.bits) return;
     GdiFlush();
     int lvl = size <= 64 ? 2 : size <= 128 ? 1 : 0, n = N >> lvl;
@@ -640,7 +640,9 @@ void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float
     int y0 = max(0, (int)std::floor(y)), y1 = min(s.h, (int)std::ceil(y + size));
     float step = n / size;
     const __m128i zero = _mm_setzero_si128();
-    const __m128i fade = _mm_set1_epi16((short)(min(max(alpha, 0.f), 1.f) * 256));
+    short opacity = (short)(min(max(alpha, 0.f), 1.f) * 256);
+    short rgb = pressed ? (short)(opacity * .72f) : opacity;
+    const __m128i fade = _mm_set_epi16(0, 0, 0, 0, opacity, rgb, rgb, rgb);
     int ustep = (int)(step * 65536), ustart = (int)(((x0 + .5f - x) * step - .5f) * 65536);
     for (int py = y0; py < y1; py++) {
         float v = (py + .5f - y) * step - .5f;
