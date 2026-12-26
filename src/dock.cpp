@@ -525,8 +525,8 @@ bool dockTick(double dt) {
     bool magnify = (over && !D.drag && !sizing) || D.preview;
     if (D.mag.step(magnify ? 1.f : 0.f, 36, dt)) D.dirty = busy = true;
 
-    bool wantHide = gP.autoHide && !D.hover && !D.atEdge && !D.drag && !sizing && !D.preview && !(menuOpen() && D.menuFor) && now - D.leftAt > .35;
-    if (D.hide.step(wantHide ? 1.f : 0.f, 25, dt)) D.dirty = busy = true;
+    bool canHide = gP.autoHide && !over && !D.atEdge && !D.drag && !sizing && !D.preview && !D.menuFor;
+    if (D.hide.step(canHide && now - D.leftAt > .35 ? 1.f : 0.f, 25, dt)) D.dirty = busy = true;
     if (D.released && D.landing.step(0, 34, dt)) {
         if (D.landing.value == 0) D.released = nullptr;
         D.dirty = busy = true;
@@ -558,13 +558,15 @@ bool dockTick(double dt) {
         // The previous frame can be an entire icon behind during a fast sweep.
         if (over && !D.drag && !sizing && !D.preview && !D.menuFor) D.hot = itemAt(D.mouse);
         render(now);
+        // A pointer sweep still needs display pacing after the magnification spring settles.
+        if (over || D.drag) busy = true;
         D.dirty = false;
 #ifdef FRAMELOG
         t0 = nowSec() - t0; sum += t0; worst = max(worst, t0);
         if (++n == 60) { fprintf(stderr, "frame avg %.1f ms, worst %.1f ms\n", sum / n * 1000, worst * 1000); sum = worst = 0; n = 0; }
 #endif
     }
-    return busy || (gP.autoHide && !D.hover && D.hide.value < 1 && !D.atEdge && !D.preview && !D.menuFor);
+    return busy || (canHide && D.hide.value < 1);
 }
 // Slow poll for occlusion and the screen edge of a hidden dock.
 void dockPoll() {
