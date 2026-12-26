@@ -193,5 +193,11 @@ int wmain(int argc, wchar_t** argv) {
     if (taskbar) taskbar->Release();
     trayStop();
     check(!IsWindow(band) && GetPropW(real, L"TaskbandHWND") == listener, "turning off leaves Explorer's taskband intact");
+    for (auto& i : D.items) i->pinned = true;
+    D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
+    D.dirty = false;
+    dockRefreshApps();
+    check(D.dirty && D.overlays.empty(), "an expired badge requests a fresh frame even with dots off");
+    DestroyWindow(D.hwnd);
     return failures ? 1 : 0;
 }

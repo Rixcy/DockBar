@@ -3,8 +3,8 @@
 #include <cmath>
 #include <set>
 
-enum Page { P_DOCK, P_LOOK, P_BAR, P_ICONS, P_GENERAL, P_COUNT };
-static const wchar_t* PAGES[P_COUNT] = {L"Dock", L"Appearance", L"Menu Bar", L"Icons", L"General"};
+enum Page { P_DOCK, P_LOOK, P_BAR, P_ICONS, P_INPUT, P_GENERAL, P_COUNT };
+static const wchar_t* PAGES[P_COUNT] = {L"Dock", L"Appearance", L"Menu Bar", L"Icons", L"Cursor & Keyboard", L"General"};
 
 struct Ctl {
     wstring id;
@@ -23,6 +23,8 @@ static struct Win {
     vector<G::RectF> cards;                  // measured on the first of two layout passes
     wstring hot, press, focus;
     bool keys = false, dragging = false;     // keys: show the focus ring
+    bool menu = false;
+    UpdateResult update{UpdateStatus::Idle};
     float scroll = 0, content = 0;           // logical pixels
     std::map<wstring, float> anim;           // switch positions
     bool animating = false;
@@ -30,6 +32,16 @@ static struct Win {
 
 static const float WIDTH = 820, HEIGHT = 620, SIDE = 196, TOP = 58, PADX = 26;
 static float viewH() { return W.surf.h / W.s; }
+
+static const Ctl* find(const wstring& id);
+static void settingsMenu(vector<MenuItem> items) {
+    const Ctl* ctl = find(W.focus);
+    if (!ctl) return;
+    POINT at{(LONG)(ctl->r.X * W.s), (LONG)((ctl->r.GetBottom() + 4) * W.s)};
+    ClientToScreen(W.hwnd, &at);
+    openMenu(std::move(items), at, MENU_BELOW, [] { W.menu = false; });
+    W.menu = menuOpen();
+}
 
 // ---------- Drawing helpers, all in logical pixels ----------
 struct Paint {
@@ -154,15 +166,13 @@ struct Paint {
             add(wstring(L"g:") + label + names[i], q).click = [set, i] { set(i); };
         }
     }
-    void button(const wchar_t* label, const wchar_t* sub, const wstring& caption, std::function<void()> f, bool menu = false) {
-        G::RectF r = row(label, sub);
+    void action(G::RectF r, const wstring& id, const wstring& caption, std::function<void()> f, bool menu = false) {
         if (!draw) return;
-        wstring id = wstring(L"b:") + label;
         float bw = width(caption, F_TEXT, 12) + (menu ? 42 : 26);
         G::RectF q(r.GetRight() - bw, r.Y + r.Height / 2 - 14, bw, 28);
         fill(q, 7, c.track);
-        if (hot(id)) fill(q, 7, c.line);
-        text(caption, F_TEXT, 12, c.text, menu ? G::RectF(q.X + 12, q.Y, q.Width - 30, q.Height) : q, menu ? G::StringAlignmentNear : G::StringAlignmentCenter);
+        if (f && hot(id)) fill(q, 7, c.line);
+        text(caption, F_TEXT, 12, f ? c.text : c.sub, menu ? G::RectF(q.X + 12, q.Y, q.Width - 30, q.Height) : q, menu ? G::StringAlignmentNear : G::StringAlignmentCenter);
         if (menu) {
             G::Pen p(c.sub, 1.5f);
             float cx = q.GetRight() - 14, cy = q.Y + 14;
@@ -170,7 +180,10 @@ struct Paint {
             g.DrawLines(&p, up, 3);
             g.DrawLines(&p, dn, 3);
         }
-        add(id, q).click = f;
+        if (f) add(id, q).click = std::move(f);
+    }
+    void button(const wchar_t* label, const wchar_t* sub, const wstring& caption, std::function<void()> f, bool menu = false) {
+        action(row(label, sub), wstring(L"b:") + label, caption, std::move(f), menu);
     }
     void scene(G::RectF q) { // a small desktop: DockBar's own wallpaper, simplified
         G::GraphicsPath path;
@@ -268,9 +281,7 @@ static void pageDock(Paint& p) {
                 m.fn = [n = d[i]] { gP.display = n; dockLayout(); apply(); };
                 v.push_back(m);
             }
-            POINT a;
-            GetCursorPos(&a);
-            openMenu(v, a, MENU_BELOW);
+            settingsMenu(std::move(v));
         }, true);
     }
     p.toggle(L"Lock the Dock", L"Dragging can no longer move, resize, reorder or remove anything", gP.locked, [](bool v) { setDock(&Prefs::locked, v); });
@@ -325,7 +336,7 @@ static void pageLook(Paint& p) {
     p.end();
 }
 static void item(Paint& p, const wchar_t* t, const wchar_t* sub, int bit) {
-    p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(); barsRestyle(); apply(); });
+    p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(true); apply(); });
 }
 static void pageBar(Paint& p) {
     p.begin();
@@ -339,7 +350,7 @@ static void pageBar(Paint& p) {
     if (gP.barItems & BAR_BATTERY) item(p, L"Battery percentage", nullptr, BAR_PERCENT);
     item(p, L"Sound", nullptr, BAR_SOUND);
     item(p, L"Network", nullptr, BAR_NET);
-    item(p, L"Search", nullptr, BAR_SEARCH);
+    item(p, L"Search", L"Opens Spotlight. Right-click for Windows Search.", BAR_SEARCH);
     item(p, L"Quick Settings", nullptr, BAR_CONTROL);
     p.end();
     p.heading(L"Clock");
@@ -347,7 +358,7 @@ static void pageBar(Paint& p) {
     item(p, L"Date", nullptr, BAR_DATE);
     item(p, L"Seconds", nullptr, BAR_SECONDS);
     static const int C[3] = {0, 12, 24};
-    p.segments(L"Time format", {L"As Windows", L"12-hour", L"24-hour"}, gP.clock / 12, [](int i) { gP.clock = C[i]; barsStatus(); barsRestyle(); apply(); });
+    p.segments(L"Time format", {L"As Windows", L"12-hour", L"24-hour"}, gP.clock / 12, [](int i) { gP.clock = C[i]; barsStatus(); apply(); });
     p.end();
 }
 static void pageIcons(Paint& p) {
@@ -394,9 +405,7 @@ static void pageIcons(Paint& p) {
             b.text = L"Use DockBar Icon"; b.fn = [key] { setCustomIcon(key, L""); }; b.checked = own.empty();
             c.text = L"Use Windows Icon"; c.fn = [key] { setCustomIcon(key, L"@windows"); }; c.checked = own == L"@windows";
             c.enabled = key != L"@launchpad";
-            POINT at;
-            GetCursorPos(&at);
-            openMenu({a, menuSep(), b, c}, at, MENU_BELOW);
+            settingsMenu({a, menuSep(), b, c});
         };
     }
     p.y += n ? (n + COLS - 1) / COLS * 92 + 10 : 0;
@@ -405,13 +414,71 @@ static void pageIcons(Paint& p) {
     p.note(L"Click an app to give it your own picture. PNG, ICO and JPG files work. Square pictures are cut to the Mac shape; pictures with a clear "
            L"background keep their own.", 2);
 }
+void settingsUpdateReady(UpdateResult result) {
+    W.update = std::move(result);
+    settingsRefresh();
+}
+static void startUpdateCheck() {
+    if (W.update.status == UpdateStatus::Checking) return;
+    W.update = {UpdateStatus::Checking};
+    // The controller outlives Settings, which can be closed and reopened during the request.
+    if (!TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE, void*) {
+        auto* result = new UpdateResult(checkForUpdates());
+        if (!PostMessageW(gCtl, WM_UPDATE_READY, 0, (LPARAM)result)) delete result;
+    }, nullptr, nullptr)) W.update = {UpdateStatus::Failed};
+}
+
+static void pageInput(Paint& p) {
+    auto v = cursorOptions();
+    int n = (int)v.size() - 1;
+    p.heading(L"Cursor");
+    p.begin();
+    float cw = n > 4 ? 100 : 124, gapx = (p.w - n * cw) / (n + 1);
+    for (int i = 0; i < n; i++) {
+        wstring name = v[i].text.substr(0, v[i].text.rfind(L' ')); // without "Cursor"
+        G::RectF r(p.x + gapx + i * (cw + gapx), p.y + 16, cw, 78);
+        p.choice(L"cu:" + name, r, name, v[i].checked, [&](G::RectF q) {
+            p.fill(q, 8, p.c.bg);
+            drawCursorOption(p.g, i, q.X + q.Width / 2, q.Y + q.Height / 2);
+        }, v[i].fn);
+    }
+    p.y += 128;
+    p.first = false;
+    p.button(L"Your own cursor", L"A Windows cursor file, .cur or .ani", v[n].text, v[n].fn);
+    p.end();
+    p.note(L"Changes the normal arrow across Windows. Text, link and resize pointers keep their usual shapes. Turning DockBar off brings your usual "
+           L"cursor back.", 2);
+    p.heading(L"Keyboard");
+    p.begin();
+    p.toggle(L"Mac keyboard shortcuts", L"Alt works like the Command key", macKeysOn(), [](bool) { toggleMacKeys(); });
+    p.end();
+    p.note(L"Alt+C copies, Alt+V pastes, Alt+Q quits and Alt+Space opens Spotlight. Alt+Tab stays as it is. The shortcuts don't reach programs that "
+           L"run as administrator.", 2);
+}
 static void pageGeneral(Paint& p) {
     WCHAR exe[2048] = {};
     GetModuleFileNameW(nullptr, exe, 2048);
     const float big = 64 * 256 / 210.f; // the drawing fills 210 of its 256 pixels
     p.icon(findIcon({L"@dockbar", L"", exe, L"", 0}), p.x + 4 - (big - 64) / 2, p.y - (big - 64) / 2, big);
     p.text(L"DockBar", F_BOLD, 22, p.c.text, G::RectF(p.x + 84, p.y + 10, 300, 28));
-    p.text(L"Version " APP_VERSION, F_TEXT, 12, p.c.sub, G::RectF(p.x + 84, p.y + 37, 300, 18));
+    wstring version = wstring(L"Version ") + APP_VERSION;
+    const wchar_t* caption = L"Check for Updates";
+    void (*action)() = startUpdateCheck;
+    switch (W.update.status) {
+    case UpdateStatus::Idle: break;
+    case UpdateStatus::Checking: caption = L"Checking\u2026"; action = nullptr; break;
+    case UpdateStatus::Current: version += L"  \u00b7  Up to date"; break;
+    case UpdateStatus::Available:
+        version += L"  \u00b7  " + W.update.version + L" is available";
+        caption = L"View Release on GitHub";
+        action = viewRelease;
+        break;
+    case UpdateStatus::Missing: version += L"  \u00b7  No public release found on GitHub"; caption = L"Check Again"; break;
+    case UpdateStatus::Failed: version += L"  \u00b7  Couldn\u2019t check for updates"; caption = L"Try Again"; break;
+    }
+    float room = p.w - 84 - 14 - Paint::width(caption, F_TEXT, 12) - 38;
+    p.text(version, F_TEXT, 12, p.c.sub, G::RectF(p.x + 84, p.y + 37, room, 18));
+    p.action(G::RectF(p.x + 14, p.y, p.w - 28, 64), L"b:Updates", caption, action);
     p.y += 84;
     p.begin();
     p.toggle(L"DockBar", L"Turning it off brings the Windows taskbar back", gOn, [](bool v) { v ? turnOn() : turnOff(); }, true);
@@ -427,8 +494,9 @@ static void pageGeneral(Paint& p) {
         if (MessageBoxW(W.hwnd, L"Put everything in this window back to how it started?\n\nYour apps and their pictures stay.", L"Reset DockBar settings",
                         MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
         gP = Prefs();
+        resetCursor();
+        if (macKeysOn()) toggleMacKeys();
         rebuild();
-        barsStatus();
         apply();
     });
     p.end();
@@ -436,7 +504,7 @@ static void pageGeneral(Paint& p) {
 
 // ---------- The window ----------
 static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on coloured tiles
-    static const DWORD COL[P_COUNT] = {0xFF1F7AF0, 0xFFA35BE0, 0xFF2C2D33, 0xFFF08A24, 0xFF7C818C};
+    static const DWORD COL[P_COUNT] = {0xFF1F7AF0, 0xFFA35BE0, 0xFF2C2D33, 0xFFF08A24, 0xFF14A3A0, 0xFF7C818C};
     p.fill(r, 5.5f, G::Color((G::ARGB)COL[page]));
     G::Color w(255, 255, 255, 255);
     G::SolidBrush b(w);
@@ -446,6 +514,10 @@ static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on c
     else if (page == P_LOOK) { p.g.DrawEllipse(&pen, x + 5, y + 5, 12.f, 12.f); p.g.FillPie(&b, x + 5, y + 5, 12.f, 12.f, -90, 180); }
     else if (page == P_BAR) { p.line(G::RectF(x + 4.5f, y + 5.5f, 13, 11), 2.5f, w, 1.4f); p.fill(G::RectF(x + 5, y + 6, 12, 3.4f), 1, w); }
     else if (page == P_ICONS) for (int i = 0; i < 4; i++) p.fill(G::RectF(x + 5 + i % 2 * 6.5f, y + 5 + i / 2 * 6.5f, 5.5f, 5.5f), 1.6f, w);
+    else if (page == P_INPUT) {
+        G::PointF a[7] = {{x + 7, y + 4.5f}, {x + 7, y + 15.5f}, {x + 9.9f, y + 12.8f}, {x + 12.2f, y + 18}, {x + 14.4f, y + 17}, {x + 12.2f, y + 12}, {x + 16, y + 12}};
+        p.g.FillPolygon(&b, a, 7);
+    }
     else for (int i = 0; i < 2; i++) {
         float ly = y + 8 + i * 6, kx = x + (i ? 8 : 14);
         p.g.DrawLine(&pen, x + 5, ly, x + 17, ly);
@@ -453,7 +525,7 @@ static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on c
     }
 }
 static void paint() {
-    static void (*const PAGE[P_COUNT])(Paint&) = {pageDock, pageLook, pageBar, pageIcons, pageGeneral};
+    static void (*const PAGE[P_COUNT])(Paint&) = {pageDock, pageLook, pageBar, pageIcons, pageInput, pageGeneral};
     auto g = W.surf.gfx();
     Palette c = palette();
     float w = W.surf.w / W.s, h = viewH();
@@ -544,6 +616,7 @@ static void run(const wstring& id) {
     redraw();
 }
 static bool keyDown(WPARAM k) {
+    if (W.menu && menuKeyDown(k)) return true;
     if (k == 'W' && GetKeyState(VK_CONTROL) & 0x8000) { PostMessageW(W.hwnd, WM_CLOSE, 0, 0); return true; }
     if (k == VK_PRIOR || k == VK_NEXT) { W.scroll += k == VK_NEXT ? 300 : -300; redraw(); return true; }
     if (k == VK_TAB) {
@@ -631,6 +704,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:
         W.hwnd = nullptr;
+        if (W.update.status != UpdateStatus::Checking) W.update = {UpdateStatus::Idle};
         W.surf.release();
         closeMenu();
         SetTimer(gCtl, 1, 90, nullptr); // the dock forgets the window

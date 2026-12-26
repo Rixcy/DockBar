@@ -10,6 +10,7 @@ bool gHotkey = false;
 static UINT sTaskbarCreated;
 static bool sAwake = false, sQuit = false;
 static HWINEVENTHOOK sHooks[4];
+static HWND sForeground = nullptr;
 static wstring sWallSig;
 
 static const int HOTKEY = 1;
@@ -145,6 +146,10 @@ static void trayIcon(bool show) {
     lstrcpynW(n.szTip, L"DockBar is off. Click to turn it on.", 128);
     Shell_NotifyIconW(NIM_ADD, &n);
 }
+static void foreground(HWND h) {
+    sForeground = h;
+    barsForeground(h);
+}
 static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {
     if (obj != OBJID_WINDOW || child != CHILDID_SELF || !h) return;
     if (ev == EVENT_OBJECT_SHOW) {
@@ -152,7 +157,7 @@ static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG 
         if (c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd") { taskbarEnforce(); return; }
     }
     if (ev != EVENT_OBJECT_DESTROY && GetAncestor(h, GA_ROOT) != h) return;
-    if (ev == EVENT_SYSTEM_FOREGROUND) barsForeground(h);
+    if (ev == EVENT_SYSTEM_FOREGROUND) foreground(h);
     if (ev == EVENT_SYSTEM_FOREGROUND || ev == EVENT_OBJECT_SHOW || ev == EVENT_OBJECT_UNCLOAKED) flyoutSeen(h);
     SetTimer(gCtl, T_REFRESH, 90, nullptr);
 }
@@ -160,9 +165,9 @@ void rebuild() {
     if (!gOn) return;
     sWallSig = wallpaperSignature();
     barsDestroy();
+    barsForeground(GetForegroundWindow());
     barsCreate();
     dockLayout();
-    barsForeground(GetForegroundWindow());
 }
 static void checkTrash() {
     static bool busy = false;
@@ -198,11 +203,12 @@ static void checkFullscreen() {
 void toggleMacKeys() {
     bool on = !macKeysOn();
     if (!on) macKeysStop();
-    else if (!macKeysStart()) {
+    else if (gOn && !macKeysStart()) {
         MessageBoxW(nullptr, L"Windows did not let DockBar read the keyboard, so the Mac shortcuts stay off.", APP_NAME, MB_ICONWARNING | MB_SETFOREGROUND);
         return;
     }
     regSet(L"MacKeys", on);
+    settingsRefresh();
 }
 
 void turnOn() {
@@ -213,12 +219,11 @@ void turnOn() {
     watchdogStart();      // first, so nothing is hidden without a safety net
     taskbarHide();
     cursorStart();
-    barsStatus();
+    foreground(GetForegroundWindow());
     barsCreate();
     dockCreate();
     trayStart();
     sWallSig = wallpaperSignature();
-    barsForeground(GetForegroundWindow());
     const DWORD ev[4][2] = {{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
                             {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
     for (int i = 0; i < 4; i++) sHooks[i] = SetWinEventHook(ev[i][0], ev[i][1], nullptr, onWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
@@ -234,6 +239,7 @@ static void tearDown() {
     macKeysStop();
     for (auto& h : sHooks) { if (h) UnhookWinEvent(h); h = nullptr; }
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
+    closeSpotlight();
     closeMenu();
     trayStop();
     dockDestroy();
@@ -267,7 +273,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_REFRESH:
             KillTimer(h, T_REFRESH);
             dockRefreshApps();
-            barsForeground(GetForegroundWindow());
+            foreground(GetForegroundWindow());
             break;
         case T_SLOW: {
             static int n = 0;
@@ -279,9 +285,8 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         }
         case T_FAST: {
-            static HWND last = nullptr;
             HWND f = GetForegroundWindow();
-            if (f != last) { last = f; barsForeground(f); dockRefreshApps(); } // in case Windows sent no event
+            if (f != sForeground) { foreground(f); dockRefreshApps(); } // in case Windows sent no event
             dockPoll();
             taskbarEnforce();
             trayPoll();
@@ -294,12 +299,18 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_MENU: menuPoll(); break;
         }
         return 0;
-    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); return 0;
+    case WM_SPOTLIGHT: if (gOn && macKeysOn()) toggleSpotlight(); return 0;
+    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); spotlightRefresh(); return 0;
+    case WM_UPDATE_READY: {
+        std::unique_ptr<UpdateResult> result((UpdateResult*)l);
+        settingsUpdateReady(std::move(*result));
+        return 0;
+    }
     case WM_FILE_PICKED: {
         std::unique_ptr<FilePick> p((FilePick*)l);
         if (p->path.empty()) return 0;
         if (p->kind == PickKind::Icon) setCustomIcon(p->key, p->path);
-        else if (gOn) importCursor(p->path);
+        else importCursor(p->path);
         return 0;
     }
     case WM_TRASH_STATE: dockTrash(w != 0); return 0;

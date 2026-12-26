@@ -12,6 +12,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix
       - run: ./build.sh
+        env:
+          DOCKBAR_VERSION: ${{ github.ref_name }}
       - run: |
           echo "SHA-256 of DockBar.exe: \`$(sha256sum DockBar.exe | cut -d' ' -f1)\`" > notes.md
           gh release create "$GITHUB_REF_NAME" DockBar.exe --title "DockBar ${GITHUB_REF_NAME#v}" --notes-file notes.md --generate-notes

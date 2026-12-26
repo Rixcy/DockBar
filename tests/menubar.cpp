@@ -1,4 +1,4 @@
-// Draws the real menu bar off screen and checks that the logo lines up with the words beside it.
+// Draws the real menu bar off screen and checks alignment and foreground changes.
 // Usage: menubar-test [folder for PNG captures]
 #include "../src/menubar.cpp"
 #include <cstdio>
@@ -7,11 +7,13 @@ HINSTANCE gInst;
 HWND gCtl;
 std::atomic<bool> gOn;
 bool gHotkey;
-// The rest of the program, which drawing never calls.
+static HWND terminal;
+static int iconRequests;
 void openMenu(vector<MenuItem>, POINT, MenuPlace, std::function<void()>) {}
 void closeMenu() {}
 void updateMenu(vector<MenuItem>) {}
-vector<TrayIcon> trayIcons(bool) { return {}; }
+bool hasTrayIcons() { return false; }
+vector<TrayIcon> trayIcons(bool pinned) { if (pinned) iconRequests++; return {}; }
 void trayClick(const TrayIcon&, bool) {}
 void trayPin(const TrayIcon&, bool) {}
 wstring TrayIcon::label() const { return {}; }
@@ -25,17 +27,20 @@ void appbarRemove(HWND) {}
 void turnOff() {}
 void toggleMacKeys() {}
 bool macKeysOn() { return false; }
+void toggleSpotlight() {}
+void closeSpotlight() {}
 void wake() {}
 bool startsWithWindows() { return false; }
 void setStartWithWindows(bool) {}
 void dockSetHidden(bool) {}
 void showSettings() {}
 vector<HWND> appWindows() { return {}; }
-bool isAppWindow(HWND) { return false; }
+bool isAppWindow(HWND h) { return IsWindow(h); }
+bool isTerminal(HWND h) { return h == terminal; }
 bool isDesktopWindow(HWND) { return false; }
 wstring className(HWND) { return {}; }
 Ident identOf(HWND) { return {}; }
-wstring appName(const Ident&) { return {}; }
+wstring appName(const Ident&) { return L"Sample"; }
 void activateWindow(HWND) {}
 Backdrop makeBackdrop(HMONITOR) { return {}; }
 G::Bitmap* Backdrop::strip(RECT, DWORD, int, float*) const { return nullptr; }
@@ -72,6 +77,33 @@ static void save(G::Bitmap& b, const wstring& path) {
     CLSIDFromString(L"{557cf406-1a04-11d3-9a73-0000f81ef32e}", &png);
     if (b.Save(path.c_str(), &png, nullptr) != G::Ok) { printf("FAIL  could not save a capture\n"); failures++; }
 }
+static void checkUpdates() {
+    auto window = [] { return CreateWindowExW(WS_EX_TOOLWINDOW, L"STATIC", L"", WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, gInst, nullptr); };
+    auto copyKey = []() -> wstring {
+        for (auto& item : menuFor(B_EDIT)) if (item.text == L"Copy" && item.enabled) return item.key;
+        return {};
+    };
+    HWND doc = window();
+    terminal = window();
+    int before = iconRequests;
+    barsForeground(doc);
+    bool first = doc && sTarget == doc && copyKey() == L"Ctrl+C" && iconRequests == before + 1;
+    int shown = iconRequests;
+    barsForeground(terminal);
+    bool switched = terminal && sTarget == terminal && copyKey() == L"Ctrl+Shift+C" && iconRequests == shown;
+    check(first && switched, "repaints for two same-name windows with different Copy shortcuts", bars.back()->s,
+          (float)(iconRequests - before), 1);
+    DestroyWindow(doc);
+    DestroyWindow(terminal);
+
+    gP.barItems = 0;
+    barsStatus(true);
+    bool hidden = bars.back()->at[B_SEARCH].Width == 0;
+    gP.barItems = BAR_SEARCH;
+    barsStatus(true);
+    float width = bars.back()->at[B_SEARCH].Width;
+    check(hidden && width == 30 * bars.back()->s, "search appears when enabled without a clock change", bars.back()->s, width, 30 * bars.back()->s);
+}
 int wmain(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0); // keep the results if drawing crashes
     gInst = GetModuleHandleW(nullptr);
@@ -82,7 +114,9 @@ int wmain(int argc, wchar_t** argv) {
     sApp = L"HHH"; // symmetrical capitals, so their centre of weight is mid cap height
     S.sound = S.battery = true; S.percent = 80; S.volume = .5f; S.net = NET_WIFI; S.clock = L"Sat 26 Dec  09:41";
     for (float s : {1.f, 1.25f, 1.5f, 2.f, 3.f}) {
-        Bar b;
+        bars.clear();
+        bars.push_back(std::make_unique<Bar>());
+        Bar& b = *bars.back();
         b.s = s;
         b.h = (int)std::lround(28 * s);
         b.mr = RECT{0, 0, (LONG)(900 * s), 800};
@@ -102,6 +136,7 @@ int wmain(int argc, wchar_t** argv) {
             sApp = L"HHH";
         }
     }
+    checkUpdates();
     printf(failures ? "%d failed\n" : "All passed\n", failures);
     return failures ? 1 : 0;
 }

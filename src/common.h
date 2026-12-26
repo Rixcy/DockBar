@@ -23,7 +23,7 @@ using std::vector;
 using std::wstring;
 
 #define APP_NAME L"DockBar"
-#define APP_VERSION L"2.0"
+extern const wchar_t APP_VERSION[];
 
 enum {
     WM_ICON_READY = WM_APP + 1, // lParam = IconResult*
@@ -31,7 +31,9 @@ enum {
     WM_TRAY,                    // tray icon callback
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
-    WM_FILE_PICKED              // lParam = FilePick*, from the file picker's thread
+    WM_FILE_PICKED,             // lParam = FilePick*, from the file picker's thread
+    WM_UPDATE_READY,           // lParam = UpdateResult*
+    WM_SPOTLIGHT                // Alt+Space, posted by the keyboard thread
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
@@ -169,8 +171,12 @@ bool pinMatchesExe(const Pin& p, const Ident& id);
 wstring appName(const Ident& id);
 Pin pinFromIdent(const Ident& id);
 bool pinFromFile(const wstring& path, Pin& out);
-vector<Pin> loadPins();
-void savePins(const vector<Pin>& pins);
+struct DockSlot {
+    Pin pin;
+    wstring runningKey; // only a position, never a launcher
+};
+vector<DockSlot> loadDockLayout();
+void saveDockLayout(const vector<DockSlot>& slots);
 void launchPin(const Pin& p, bool newWindow = false);
 void activateWindow(HWND h);
 bool launchElevatedAware(const wstring& file, const wstring& args, const wstring& dir);
@@ -192,10 +198,14 @@ void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::functi
 void updateMenu(vector<MenuItem> items);     // new contents for the open menu
 void closeMenu();
 bool menuOpen();
+bool menuKeyDown(WPARAM key);
 void menuPoll();                             // closes the menu on outside click or Esc
 
 // ---------- cursor.cpp ----------
-void addCursorOptions(vector<MenuItem>& items);
+const wchar_t* cursorName();
+vector<MenuItem> cursorOptions();
+void resetCursor();
+void drawCursorOption(G::Graphics& g, DWORD i, float cx, float cy); // a real-size sample of option i
 void cursorStart();
 void importCursor(const wstring& path);
 bool cursorRestore();
@@ -227,6 +237,7 @@ void trayStart();
 void trayStop();
 void trayPoll();                             // stay in front of Explorer's taskbar window
 void trayTidy();                             // drop icons of ended programs, reread the user's choices
+bool hasTrayIcons();
 vector<TrayIcon> trayIcons(bool pinnedOnly = false);
 void trayClick(const TrayIcon& t, bool right);
 void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script
@@ -253,26 +264,38 @@ void dockInvalidate();
 void barsCreate();
 void barsDestroy();
 void barsForeground(HWND h);
-void barsStatus();                           // poll the clock, battery, sound and network
+void barsStatus(bool itemsChanged = false);  // poll the visible status items, redraw if their selection changed
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
-void barsRestyle();                          // theme, transparency or items changed
+void barsRestyle();                          // theme or transparency changed
 int barHeight(HMONITOR m);                   // 0 when that monitor has no menu bar
 void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 
 // ---------- mackeys.cpp ----------
-bool macKeysOn();
+bool macKeysOn();                            // while DockBar is off: whether they start with it
 bool macKeysStart();                         // false if Windows refused the keyboard hook
 void macKeysStop();
+
+// ---------- spotlight.cpp ----------
+void toggleSpotlight();
+void closeSpotlight();
+void spotlightRefresh();                     // an icon has arrived
 
 // ---------- flyout.cpp ----------
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar
 void flyoutsRestore();                       // Windows does not put every panel back by itself
 
+// ---------- update.cpp ----------
+enum class UpdateStatus { Idle, Checking, Current, Available, Missing, Failed };
+struct UpdateResult { UpdateStatus status; wstring version; };
+UpdateResult checkForUpdates();
+void viewRelease();
+
 // ---------- settings.cpp ----------
 void showSettings();
 void settingsRefresh();                      // something it shows changed elsewhere
+void settingsUpdateReady(UpdateResult result);
 
 // ---------- main.cpp ----------
 void turnOn();

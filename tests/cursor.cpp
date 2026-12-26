@@ -6,9 +6,13 @@
 
 HINSTANCE gInst;
 HWND gCtl;
+std::atomic<bool> gOn{true};
+SmallIcon smallIcon(HICON, bool) { return {}; }
 static std::map<wstring, DWORD> settings;
 static wstring testDir;
 wstring dataDir() { return testDir; }
+static int refreshes;
+void settingsRefresh() { ++refreshes; }
 static bool picked;
 void pickFile(PickKind kind, const wstring&) { picked = kind == PickKind::Cursor; }
 static int replacements, reloads, warnings, lastSize;
@@ -72,8 +76,8 @@ static BOOL reloadScheme(UINT action, UINT param, void* data, UINT flags) {
 #include "../src/cursor.cpp"
 
 static vector<MenuItem> menu(int selected) {
-    vector<MenuItem> items;
-    addCursorOptions(items);
+    auto items = cursorOptions();
+    CHECK(items.at(selected).text == cursorName());
     CHECK(items.size() == (settings[L"CursorFile"] ? 6 : 5));
     CHECK(items.back().text == L"Choose Cursor\u2026");
     if (items.size() == 6) CHECK(items[4].checked == (selected == 4));
@@ -100,13 +104,17 @@ static void testImport() {
     std::fill_n(pixels, 1024, 0xff00ff00u);
     CHECK(fwrite(header, sizeof header, 1, f) && fwrite(&bitmap, sizeof bitmap, 1, f));
     CHECK(fwrite(pixels, sizeof pixels, 1, f) && !fclose(f));
+    int previousRefreshes = refreshes;
     importCursor(source);
+    CHECK(refreshes == previousRefreshes + 1);
     CHECK(preference() == custom && fileExists(savedCursor()) && DeleteFileW(source.c_str()));
     int count = replacements;
     CHECK(cursorRestore());
     cursorStart();
     CHECK(replacements == count + 1);
-    menu(4)[0].fn();
+    menu(4);
+    resetCursor();
+    CHECK(!preference() && refreshes == previousRefreshes + 2);
     menu(0)[4].fn();
     CHECK(replacements == count + 2);
     f = _wfopen(source.c_str(), L"wb");
@@ -157,6 +165,15 @@ int main() {
     settings[L"CursorActive"] = 2;
     cursorStart();
     CHECK(reloads == 4 && !preference() && !settings[L"CursorActive"]);
+    // Choices made in Settings while DockBar is off wait until it is on.
+    int applied = replacements;
+    gOn = false;
+    menu(0)[2].fn();
+    CHECK(menu(2).size() && preference() == 2 && replacements == applied && !settings[L"CursorActive"]);
+    gOn = true;
+    cursorStart();
+    CHECK(replacements == applied + 1 && menu(2).size());
+    menu(2)[0].fn();
     testImport();
     G::GdiplusShutdown(token);
     std::puts("Passed cursor artwork, hotspots, choices, restart, recovery and failure paths");

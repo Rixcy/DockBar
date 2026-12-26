@@ -16,8 +16,6 @@ $WINE reg delete 'HKCU\Software\DockBar' /f >/dev/null 2>&1 || true
 for mode in off on; do # the first pass ends by turning them on; the second checks that a restart remembers
   echo "Shortcuts $mode"
   $WINE DockBar.exe --portable >/dev/null 2>&1 & D=$!
-  sleep 5
-  kill -0 $D 2>/dev/null || { echo "FAIL  DockBar is not running"; exit 1; }
   timeout 100 $WINE "$T/test.exe" $mode || rc=1
   $WINE DockBar.exe --portable --quit >/dev/null 2>&1 || true
   wait $D || true

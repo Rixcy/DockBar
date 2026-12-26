@@ -545,7 +545,12 @@ void initIcons() {
                 r = sQueue.front();
                 sQueue.pop_front();
             }
-            IconPtr i = loadIcon(r);
+            // Spotlight indexes shortcut names. Resolve only visible shortcuts, so they use the app's dock artwork.
+            Pin p;
+            IconPtr i;
+            if (r.exe.size() > 4 && ieq(r.exe.substr(r.exe.size() - 4), L".lnk") && pinFromFile(r.exe, p))
+                i = loadIcon({p.key(), p.aumid, p.exe, p.iconPath, p.iconIdx, r.style});
+            else i = loadIcon(r);
             if (r.style == ICONS_MONO) i = toMono(i);
             auto* res = new IconResult{r.key, r.style, r.gen, i};
             if (!PostMessageW(gCtl, WM_ICON_READY, 0, (LPARAM)res)) delete res;

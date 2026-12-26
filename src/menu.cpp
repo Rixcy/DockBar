@@ -112,6 +112,31 @@ static int hit(LPARAM lp) {
     return -1;
 }
 static bool onPin(int i, float x) { return i >= 0 && M.items[i].pin && x >= M.rects[i].GetRight() - (PIN + 4) * M.s; }
+static void choose(int i) {
+    auto fn = M.items[i].fn;
+    closeMenu();
+    if (fn) fn();
+}
+// Settings keeps keyboard focus while its pop-up is open.
+bool menuKeyDown(WPARAM key) {
+    if (!M.hwnd) return false;
+    if (key == VK_ESCAPE || key == VK_TAB) { closeMenu(); return key == VK_ESCAPE; }
+    if (key == VK_RETURN || key == VK_SPACE) {
+        if (M.hot >= 0 && M.items[M.hot].enabled) choose(M.hot);
+        return true;
+    }
+    if (key != VK_DOWN && key != VK_UP) return false;
+    int n = (int)M.items.size(), step = key == VK_DOWN ? 1 : n - 1;
+    int i = M.hot < 0 && key == VK_UP ? 0 : M.hot;
+    for (int k = 0; k < n; ++k) {
+        i = (i + step) % n;
+        if (M.items[i].sep || !M.items[i].enabled) continue;
+        M.hot = i;
+        render();
+        break;
+    }
+    return true;
+}
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (h == M.hwnd) switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -142,9 +167,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             click(m == WM_RBUTTONUP);
             return 0;
         }
-        auto fn = M.items[i].fn;
-        closeMenu();
-        if (fn) fn();
+        choose(i);
         return 0;
     }
     }
