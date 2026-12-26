@@ -37,7 +37,7 @@ static void expect(const char* wanted, const char* what) {
     if (actual != wanted) printf("    expected %s, got %s\n", wanted, actual.c_str());
 }
 static void settle() {
-    for (auto& i : D.items) { i->appear = i->dying ? 0 : 1; i->slide = 0; }
+    for (auto& i : D.items) { i->appear = {i->dying ? 0.f : 1.f}; i->slide = {}; }
     fitWindow();
     computeLayout();
 }
@@ -71,15 +71,15 @@ static void checkHover() {
     check(!D.dirty, "unchanged windows leave the rendered dock intact");
 
     mouse(WM_MOUSEMOVE, 'M');
-    check(settleMotion() && D.hot == item('M') && D.mag == 1 && D.hide == 0, "hover keeps its magnified icon without more frames");
+    check(settleMotion() && D.hot == item('M') && D.mag.value == 1 && D.hide.value == 0, "hover keeps its magnified icon without more frames");
     pointerPos = outside;
     SendMessageW(D.hwnd, WM_MOUSELEAVE, 0, 0);
     check(dockTick(.016) && !D.hover, "leaving the dock restarts animation");
     D.leftAt = nowSec() - 1;
-    check(settleMotion() && D.hide == 1 && !D.hot, "the dock finishes hiding");
+    check(settleMotion() && D.hide.value == 1 && !D.hot, "the dock finishes hiding");
     D.atEdge = true;
     mouse(WM_MOUSEMOVE, 'M');
-    check(settleMotion() && D.hide == 0 && D.mag == 1, "revealing the dock restores hover");
+    check(settleMotion() && D.hide.value == 0 && D.mag.value == 1, "revealing the dock restores hover");
 }
 static void capture(const wchar_t* path) {
     settle();
@@ -150,6 +150,7 @@ int wmain(int argc, wchar_t** argv) {
     auto saved = regGetStr(L"Pins");
     mouse(WM_LBUTTONDOWN, 'M');
     mouse(WM_MOUSEMOVE, '#');
+    dockTick(.016);
     expect("LN/OM|#", "preview the new position");
     check(settleMotion() && D.drag == item('M'), "a stationary drag stops requesting frames");
     mouse(WM_MOUSEMOVE, 'L', -10);
