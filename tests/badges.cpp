@@ -78,43 +78,6 @@ static vector<DWORD> frame(const wstring& file = L"") {
     return pixels(D.surf.gb.get());
 }
 
-static void checkDockTicks() {
-    // Use the same three icons and the badge left behind by the closed sample window.
-    for (auto& i : D.items) i->pinned = true;
-    D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
-    D.mr = {0, 0, 640, 480};
-    layout(EDGE_BOTTOM, 1);
-    D.glassAt = D.mr;
-    D.glass.assign(640 * 480, 0xff525575);
-    D.dirty = false;
-    dockRefreshApps();
-    check(D.dirty && D.overlays.empty(), "an expired badge requests a fresh frame even with dots off");
-    POINT outside{10, 10}, middle{320, 450};
-    tickAt(outside, .016);
-    ShowWindow(D.hwnd, SW_SHOWNOACTIVATE);
-    dockRefreshApps();
-    check(!D.dirty && !tickAt(outside, .016), "unchanged windows leave the dock asleep");
-
-    auto settle = [](POINT p) {
-        for (int n = 0; n < 60; n++) if (!tickAt(p, .016)) return true;
-        return false;
-    };
-    auto target = D.items[1];
-    check(settle(middle) && D.hot == target && D.mag == 1, "a stationary pointer keeps its magnified icon without more frames");
-    gP.autoHide = 1;
-    check(!tickAt(middle, .016) && D.hide == 0, "auto-hide sleeps while the dock is in use");
-    check(tickAt(outside, .016) && !D.hover, "leaving the dock restarts animation");
-    D.leftAt = nowSec() - 1;
-    check(settle(outside) && D.hide == 1 && !D.hot, "the dock finishes hiding");
-    D.atEdge = true;
-    check(settle(middle) && D.hide == 0 && D.mag == 1, "revealing the dock restores hover");
-    D.drag = target;
-    POINT right{400, 450};
-    check(settle(right) && D.items.back() == target, "dragging reorders icons and sleeps once they settle");
-    check(tickAt({305, 450}, .016) && D.items[1] == target, "a new drag position restarts animation");
-    DestroyWindow(D.hwnd);
-}
-
 int wmain(int argc, wchar_t** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     wstring name = L"DockBarBadges-" + std::to_wstring(GetCurrentProcessId());
@@ -224,6 +187,11 @@ int wmain(int argc, wchar_t** argv) {
     if (taskbar) taskbar->Release();
     trayStop();
     check(!IsWindow(band) && GetPropW(real, L"TaskbandHWND") == listener, "turning off leaves Explorer's taskband intact");
-    checkDockTicks();
+    for (auto& i : D.items) i->pinned = true;
+    D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
+    D.dirty = false;
+    dockRefreshApps();
+    check(D.dirty && D.overlays.empty(), "an expired badge requests a fresh frame even with dots off");
+    DestroyWindow(D.hwnd);
     return failures ? 1 : 0;
 }

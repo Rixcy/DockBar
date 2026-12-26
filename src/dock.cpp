@@ -486,9 +486,11 @@ static bool approach(float& v, float to, float rate, double dt) {
     if (std::fabs(v - to) < .004f) v = to;
     return true;
 }
-static bool tickAt(POINT p, double dt) {
+bool dockTick(double dt) {
+    if (!D.hwnd || D.hidden) return false;
     double now = nowSec();
     bool busy = false;
+    POINT p = cursor();
     float mx = along(p), mc = cross(p) + hideBy();
 
     bool was = D.hover, over = false, sizing = D.moved && (D.grab == G_RESIZE || D.grab == G_MOVE);
@@ -552,7 +554,6 @@ static bool tickAt(POINT p, double dt) {
     }
     return busy || (canHide && D.hide < 1);
 }
-bool dockTick(double dt) { return D.hwnd && !D.hidden && tickAt(cursor(), dt); }
 // Slow poll, only needed to notice the pointer reaching the screen edge of a hidden dock.
 void dockPoll() {
     if (!D.hwnd || !gP.autoHide) return;
