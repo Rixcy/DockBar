@@ -5,7 +5,7 @@
   </picture>
 </p>
 <p align="center">A Mac-style dock and menu bar for Windows 11.<br>Free and open source, with one shortcut to get your taskbar back.</p>
-<p align="center"><a href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe"><b>Download DockBar.exe</b></a> &nbsp;·&nbsp; <a href="https://rixcy.github.io/DockBar/">Try it in your browser</a></p>
+<p align="center"><a href="https://github.com/rixcy/DockBar/releases/latest/download/DockBar.exe"><b>Download DockBar.exe</b></a> &nbsp;·&nbsp; <a href="https://dockbar.rickbooth.me/">Try it in your browser</a></p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/desktop-night.webp">
