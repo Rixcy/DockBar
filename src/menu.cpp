@@ -38,7 +38,8 @@ static void drawPin(G::Graphics& g, float cx, float cy, float s, G::Color c, boo
 }
 
 static void render() {
-    bool dark = darkTheme();
+    bool dark = uiDark();
+    Palette pal = palette();
     float s = M.s, w = (float)M.surf.w, h = (float)M.surf.h, mg = (float)M.margin;
     M.surf.clear();
     auto g = M.surf.gfx();
@@ -56,11 +57,10 @@ static void render() {
     }
     G::GraphicsPath p;
     roundRect(p, box, 10 * s);
-    G::SolidBrush bg(dark ? G::Color(255, 44, 44, 47) : G::Color(255, 246, 246, 248));
+    G::SolidBrush bg(dark ? pal.card : pal.bg);
     g->FillPath(&bg, &p);
     G::Pen edge(dark ? G::Color(60, 255, 255, 255) : G::Color(48, 0, 0, 0), 1);
     g->DrawPath(&edge, &p);
-    G::Color text = dark ? G::Color(255, 245, 245, 247) : G::Color(255, 28, 28, 30), white(255, 255, 255, 255);
     for (size_t i = 0; i < M.items.size(); i++) {
         auto& it = M.items[i];
         G::RectF r = M.rects[i];
@@ -73,10 +73,10 @@ static void render() {
         if (hot) {
             G::GraphicsPath hp;
             roundRect(hp, r, 5 * s);
-            G::SolidBrush b(G::Color(255, 10, 122, 255));
+            G::SolidBrush b(pal.accent);
             g->FillPath(&b, &hp);
         }
-        G::Color c = hot ? white : text;
+        G::Color c = hot ? pal.onAccent : pal.text;
         if (!it.enabled) c = G::Color(100, c.GetR(), c.GetG(), c.GetB());
         if (it.checked) {
             G::Pen pen(c, 1.6f * s);
@@ -171,7 +171,8 @@ static void layout() {
     }
     int W = (int)(wide + 2 * M.margin + .5f), H = (int)(y + pad + M.margin + .5f);
     int cw = W - 2 * M.margin, ch = H - 2 * M.margin, gap = (int)(4 * s);
-    int x = M.place == MENU_BELOW ? M.anchor.x : M.anchor.x - cw / 2, ty = M.place == MENU_BELOW ? M.anchor.y : M.anchor.y - ch;
+    int x = M.place == MENU_ABOVE ? M.anchor.x - cw / 2 : M.place == MENU_LEFT ? M.anchor.x - cw : M.anchor.x;
+    int ty = M.place == MENU_BELOW ? M.anchor.y : M.place == MENU_ABOVE ? M.anchor.y - ch : M.anchor.y - ch / 2;
     x = min(max(x, (int)mr.left + gap), (int)mr.right - cw - gap);
     ty = min(max(ty, (int)mr.top + gap), (int)mr.bottom - ch - gap);
     M.x = x - M.margin;

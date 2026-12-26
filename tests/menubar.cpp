@@ -29,6 +29,7 @@ void wake() {}
 bool startsWithWindows() { return false; }
 void setStartWithWindows(bool) {}
 void dockSetHidden(bool) {}
+void showSettings() {}
 vector<HWND> appWindows() { return {}; }
 bool isAppWindow(HWND) { return false; }
 bool isDesktopWindow(HWND) { return false; }
@@ -37,7 +38,7 @@ Ident identOf(HWND) { return {}; }
 wstring appName(const Ident&) { return {}; }
 void activateWindow(HWND) {}
 Backdrop makeBackdrop(HMONITOR) { return {}; }
-G::Bitmap* Backdrop::strip(RECT, bool, int, float*) const { return nullptr; }
+G::Bitmap* Backdrop::strip(RECT, DWORD, int, float*) const { return nullptr; }
 
 static int failures;
 static void check(bool ok, const char* what, float s, float got, float want) {

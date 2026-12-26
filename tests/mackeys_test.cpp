@@ -91,7 +91,7 @@ static void toggle() { // logo menu > Mac Keyboard Shortcuts, at 100% scale
     click(FindWindowW(L"DockBarMenuBar", nullptr), 20, 14);
     HWND menu = FindWindowW(L"DockBarMenu", nullptr);
     if (!menu) { puts("FAIL  the logo menu did not open"); failures++; return; }
-    click(menu, 100, 210);
+    click(menu, 100, 234);
     pump(200);
     got.clear();
 }

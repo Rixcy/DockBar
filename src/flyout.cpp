@@ -105,6 +105,7 @@ static bool follow(HWND h) {
 void flyoutSeen(HWND h) {
     static std::atomic<bool> busy[P_COUNT];
     if (taskbarPeeking()) return; // the Windows taskbar is showing, so the panel belongs beside it
+    if (!barHeight(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST))) return; // no menu bar there to sit under
     Panel p = panelOf(h);
     if (p == P_NONE || busy[p].exchange(true)) return;
     std::thread([h, p] { // the panel's program may answer slowly, which must not hold up the dock

@@ -27,6 +27,7 @@ struct Bar {
     float s = 1;
     int h = 28;
     Surface surf;
+    Backdrop backdrop;
     std::unique_ptr<G::Bitmap> glass;
     bool lightText = false, hidden = false;
     int hot = -1, open = -1, retries = 0;
@@ -77,7 +78,7 @@ static void icon(G::Graphics& g, int id, G::RectF r, float cy, float s, G::Color
     faint.SetStartCap(G::LineCapRound); faint.SetEndCap(G::LineCapRound);
     if (id == B_BATTERY) {
         float w = 22 * s, h = 11.5f * s, x = r.GetRight() - 8 * s - w - 2.5f * s, y = cy - h / 2;
-        drawText(g, std::to_wstring(S.percent) + L"%", F_TEXT, 12 * s, c, G::RectF(r.X, r.Y, x - r.X - 5 * s, r.Height), G::StringAlignmentFar);
+        if (gP.barItems & BAR_PERCENT) drawText(g, std::to_wstring(S.percent) + L"%", F_TEXT, 12 * s, c, G::RectF(r.X, r.Y, x - r.X - 5 * s, r.Height), G::StringAlignmentFar);
         G::GraphicsPath o, f;
         roundRect(o, G::RectF(x, y, w, h), 3.4f * s);
         G::Pen op(fade(c, 130), 1.1f * s);
@@ -163,14 +164,15 @@ static void render(Bar& b) {
     float rx = W - 6 * s;
     auto put = [&](int id, float w) { rx -= w; b.at[id] = G::RectF(rx, 0, w, H); };
     put(B_CLOCK, textWidth(S.clock, F_TEXT, px) + 16 * s);
-    put(B_CONTROL, 34 * s);
-    put(B_SEARCH, 30 * s);
-    put(B_NET, 36 * s);
-    if (S.sound) put(B_SOUND, 38 * s);
-    if (S.battery) put(B_BATTERY, (S.percent == 100 ? 74 : 66) * s);
+    int show = gP.barItems;
+    if (show & BAR_CONTROL) put(B_CONTROL, 34 * s);
+    if (show & BAR_SEARCH) put(B_SEARCH, 30 * s);
+    if (show & BAR_NET) put(B_NET, 36 * s);
+    if (S.sound && show & BAR_SOUND) put(B_SOUND, 38 * s);
+    if (S.battery && show & BAR_BATTERY) put(B_BATTERY, (!(show & BAR_PERCENT) ? 38 : S.percent == 100 ? 74 : 66) * s);
     for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
     if (!trayIcons().empty()) put(B_TRAY, 28 * s);
-    for (int i = B_LOGO; i <= B_HELP; i++) {
+    for (int i = B_LOGO; i <= (show & BAR_MENUS ? B_HELP : B_APP); i++) {
         float w = i == B_LOGO ? 34 * s : textWidth(label[i], i == B_APP ? F_BOLD : F_TEXT, px) + 20 * s;
         if (x + w > rx) break;
         b.at[i] = G::RectF(x, 0, w, H);
@@ -237,6 +239,7 @@ static vector<MenuItem> menuFor(int id) {
     case B_LOGO:
         v.push_back(act(L"About This PC", [] { openUri(L"ms-settings:about"); }));
         v.push_back(menuSep());
+        v.push_back(act(L"DockBar Settings\u2026", showSettings));
         v.push_back(act(L"System Settings\u2026", [] { openUri(L"ms-settings:"); }));
         v.push_back(act(L"Microsoft Store\u2026", [] { openUri(L"ms-windows-store:"); }));
         v.push_back(menuSep());
@@ -431,18 +434,31 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 static RECT want(const Bar& b) { return {b.mr.left, b.mr.top, b.mr.right, b.mr.top + b.h}; }
 
+static bool wanted(HMONITOR m) { return gP.bar && (gP.barAll || m == primaryMonitor()); }
+int barHeight(HMONITOR m) { return wanted(m) ? (int)(28 * dpiScale(m) + .5f) : 0; }
+static void style(Bar& b) {
+    int alpha = 255 * (100 - gP.barClear) / 100;
+    float lum = 0;
+    std::unique_ptr<G::Bitmap> probe(b.backdrop.strip(want(b), 0, 0, &lum));
+    // With the automatic theme the bar goes light or dark to suit the wallpaper behind it, as on a Mac.
+    DWORD tint = themeTint(gP.theme ? uiDark() : lum < .6f);
+    b.glass.reset(b.backdrop.strip(want(b), tint, alpha, &lum));
+    b.lightText = lum < .6f;
+}
+void barsRestyle() {
+    for (auto& b : bars) { style(*b); if (!b->hidden) render(*b); }
+}
+
 void barsCreate() {
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM) -> BOOL {
+        if (!wanted(m)) return TRUE;
         std::unique_ptr<Bar> b(new Bar);
         b->mon = m;
         b->mr = monInfo(m).rcMonitor;
         b->s = dpiScale(m);
-        b->h = (int)(28 * b->s + .5f);
-        float lum = 0;
-        Backdrop bd = makeBackdrop(m);
-        std::unique_ptr<G::Bitmap> probe(bd.strip(want(*b), false, 0, &lum));
-        b->lightText = lum < .6f; // like macOS, the text colour follows the wallpaper behind it
-        b->glass.reset(bd.strip(want(*b), b->lightText, b->lightText ? 60 : 90));
+        b->h = barHeight(m);
+        b->backdrop = makeBackdrop(m);
+        style(*b);
         b->hwnd = makeOverlay(L"DockBarMenuBar", proc, nullptr);
         bars.push_back(std::move(b));
         return TRUE;
@@ -547,8 +563,11 @@ static wstring clockText() {
     WCHAR d[64] = {}, c[64] = {}, order[4] = {};
     GetLocaleInfoEx(LOCALE_NAME_USER_DEFAULT, LOCALE_IDATE, order, 4);
     GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &t, order[0] == L'1' ? L"ddd d MMM" : L"ddd MMM d", d, 64, nullptr);
-    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &t, nullptr, c, 64);
-    return wstring(d) + L"  " + c;
+    DWORD fl = (gP.barItems & BAR_SECONDS ? 0 : TIME_NOSECONDS) | (gP.clock == 24 ? TIME_FORCE24HOURFORMAT | TIME_NOTIMEMARKER : 0);
+    const wchar_t* fmt = gP.clock != 12 ? nullptr : gP.barItems & BAR_SECONDS ? L"h:mm:ss tt" : L"h:mm tt";
+    GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, fmt ? 0 : fl, &t, fmt, c, 64);
+    if (fmt && !GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &t, L"tt", order, 4)) wcscat(c, t.wHour < 12 ? L"AM" : L"PM"); // some regions have no AM/PM
+    return gP.barItems & BAR_DATE ? wstring(d) + L"  " + c : c;
 }
 void barsStatus() {
     Status n = S;

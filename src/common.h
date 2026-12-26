@@ -23,16 +23,18 @@ using std::vector;
 using std::wstring;
 
 #define APP_NAME L"DockBar"
+#define APP_VERSION L"2.0"
 
 enum {
     WM_ICON_READY = WM_APP + 1, // lParam = IconResult*
     WM_APPBAR,                  // shell appbar callback
     WM_TRAY,                    // tray icon callback
     WM_TRASH_STATE,             // wParam = recycle bin has items
-    WM_COMMAND_LINE             // wParam = Cmd, sent by a second copy of the program
+    WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
+    WM_ICON_PICKED              // lParam = IconPick*, from the file picker's thread
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
-enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT };
+enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
 
 extern HINSTANCE gInst;
 extern HWND gCtl;           // hidden controller window
@@ -88,27 +90,54 @@ void sendKeys(const vector<WORD>& keys);     // presses them together, then lets
 double nowSec();
 HWND makeOverlay(const wchar_t* cls, WNDPROC proc, void* self);
 
+// ---------- prefs.cpp ----------
+enum Edge { EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT };
+enum BarItem { BAR_MENUS = 1, BAR_BATTERY = 2, BAR_PERCENT = 4, BAR_SOUND = 8, BAR_NET = 16, BAR_SEARCH = 32, BAR_CONTROL = 64,
+               BAR_DATE = 128, BAR_SECONDS = 256 };
+enum IconStyle { ICONS_MAC, ICONS_DARK, ICONS_MONO, ICONS_WINDOWS };
+static const int ICON_MIN = 32, ICON_MAX = 96, ZOOM_MIN = 40, ZOOM_MAX = 160;
+struct Prefs {              // everything the Settings window can change; sizes are in 96-dpi pixels
+    int size = 58, zoom = 96, magnify = 1;
+    int edge = EDGE_BOTTOM, locked = 0, autoHide = 0, dots = 1, bounce = 1;
+    int theme = 0, dockClear = 55, barClear = 70; // clear: 0 solid, 100 only the blurred wallpaper
+    int bar = 1, barAll = 1, barItems = 0xFF, clock = 0; // clock: 0 as Windows, 12 or 24
+    int iconStyle = ICONS_MAC;
+    wstring display;        // device name of the dock's monitor; empty for the main one
+};
+extern Prefs gP;
+void loadPrefs();
+void savePrefs();
+struct Theme { const wchar_t* name; int tone; DWORD tint, accent; }; // tone: 0 as Windows, 1 light, 2 dark; accent 0: DockBar's own
+extern const Theme THEMES[];
+extern const int THEME_COUNT;
+bool uiDark();
+DWORD themeTint(bool dark);
+struct Palette { G::Color bg, side, card, line, text, sub, accent, onAccent, track, knob, on; }; // on: the main switch
+Palette palette();          // the one place that decides the Settings window's and menus' colours
+
 // ---------- wallpaper.cpp ----------
 struct Backdrop {           // small, blurred copy of the wallpaper on one monitor
     RECT mon{};
     int w = 0, h = 0;
     vector<DWORD> px;
-    G::Bitmap* strip(RECT screenRect, bool dark, int tintAlpha, float* lum = nullptr) const;
+    G::Bitmap* strip(RECT screenRect, DWORD tint, int tintAlpha, float* lum = nullptr) const;
 };
 Backdrop makeBackdrop(HMONITOR m);
 wstring wallpaperSignature();
 
 // ---------- icons.cpp ----------
 struct IconSet { vector<DWORD> mip[3]; };    // 256, 128, 64 px, premultiplied
-struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0; };
-struct IconResult { wstring key; std::shared_ptr<IconSet> icon; };
+struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0, style = -1, gen = 0; }; // style -1: the chosen one
+struct IconResult { wstring key; int style, gen; std::shared_ptr<IconSet> icon; };
+struct IconPick { wstring key, path; };
 typedef std::shared_ptr<IconSet> IconPtr;
 void initIcons();
-IconPtr launchpadIcon();
-IconPtr trashIcon(bool full);
-IconPtr genericIcon();
-IconPtr findIcon(const IconReq& r);          // cached icon, or generic while it loads
+IconPtr findIcon(IconReq r);                 // cached icon, or the previous one while it loads
 void iconArrived(IconResult* r);
+wstring customIcon(const wstring& key);      // a picture's path, "@windows", or empty
+void setCustomIcon(const wstring& key, const wstring& value);
+void pickIcon(const wstring& key);           // asks for a picture without blocking the dock
+wstring dataDir();
 void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1);
 void squircle(G::GraphicsPath& p, G::RectF r);
 vector<DWORD> pixels(G::Bitmap* b);
@@ -156,7 +185,7 @@ struct MenuItem {
     std::function<void(G::Graphics&, G::RectF)> preview;
 };
 MenuItem menuSep();
-enum MenuPlace { MENU_BELOW, MENU_ABOVE };
+enum MenuPlace { MENU_BELOW, MENU_ABOVE, MENU_RIGHT, MENU_LEFT };
 void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::function<void()> onClose = nullptr);
 void updateMenu(vector<MenuItem> items);     // new contents for the open menu
 void closeMenu();
@@ -200,6 +229,12 @@ void trayClick(const TrayIcon& t, bool right);
 void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script
 
 // ---------- dock.cpp ----------
+HMONITOR dockMonitor();
+struct DockApp { wstring name; IconReq icon; };
+vector<DockApp> dockApps();
+void dockAddSeparator();
+void dockLive(bool on);                      // while a size is being dragged, leave other windows alone
+void dockPreviewZoom(bool on);
 void dockCreate();
 void dockDestroy();
 void dockLayout();                           // monitor, DPI, theme or wallpaper changed
@@ -209,7 +244,6 @@ void dockPoll();
 void dockSetHidden(bool hidden);
 void dockTrash(bool full);
 void dockInvalidate();
-vector<MenuItem> dockSettingsMenu();
 
 // ---------- menubar.cpp ----------
 void barsCreate();
@@ -218,6 +252,8 @@ void barsForeground(HWND h);
 void barsStatus();                           // poll the clock, battery, sound and network
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
+void barsRestyle();                          // theme, transparency or items changed
+int barHeight(HMONITOR m);                   // 0 when that monitor has no menu bar
 void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 
@@ -230,9 +266,14 @@ void macKeysStop();
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar
 void flyoutsRestore();                       // Windows does not put every panel back by itself
 
+// ---------- settings.cpp ----------
+void showSettings();
+void settingsRefresh();                      // something it shows changed elsewhere
+
 // ---------- main.cpp ----------
 void turnOn();
 void turnOff();
+void rebuild();                              // recreate the menu bars and lay the dock out again
 void quitApp();
 void wake();                                 // make sure the animation loop is running
 bool startsWithWindows();

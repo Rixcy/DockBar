@@ -103,7 +103,7 @@ bool isAppWindow(HWND h) {
     if (!GetWindowTextLengthW(h)) return false;
     DWORD pid = 0;
     GetWindowThreadProcessId(h, &pid);
-    if (pid == GetCurrentProcessId()) return false;
+    if (pid == GetCurrentProcessId()) return className(h) == L"DockBarSettings";
     if (isCloaked(h)) return false;
     wstring c = className(h);
     static const wchar_t* skip[] = {L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"Windows.UI.Core.CoreWindow",

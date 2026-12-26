@@ -119,7 +119,7 @@ Backdrop makeBackdrop(HMONITOR m) {
     return b;
 }
 
-G::Bitmap* Backdrop::strip(RECT r, bool dark, int tint, float* lum) const {
+G::Bitmap* Backdrop::strip(RECT r, DWORD tint, int alpha, float* lum) const {
     int W = max(1, (int)(r.right - r.left)), H = max(1, (int)(r.bottom - r.top));
     G::Bitmap* out = new G::Bitmap(W, H, PixelFormat32bppPARGB);
     G::BitmapData bd;
@@ -127,7 +127,6 @@ G::Bitmap* Backdrop::strip(RECT r, bool dark, int tint, float* lum) const {
     if (px.empty() || out->LockBits(&lock, G::ImageLockModeWrite, PixelFormat32bppPARGB, &bd) != G::Ok) return out;
     float fx = (float)w / (mon.right - mon.left), fy = (float)h / (mon.bottom - mon.top);
     double total = 0;
-    int t = dark ? 28 : 250;
     for (int y = 0; y < H; y++) {
         DWORD* o = (DWORD*)((BYTE*)bd.Scan0 + (ptrdiff_t)y * bd.Stride);
         float v = min(max((r.top + y - mon.top + .5f) * fy - .5f, 0.f), h - 1.f);
@@ -142,7 +141,7 @@ G::Bitmap* Backdrop::strip(RECT r, bool dark, int tint, float* lum) const {
                 int top = (int)(a >> s & 255) * (256 - wx) + (int)(b >> s & 255) * wx;
                 int bot = (int)(c >> s & 255) * (256 - wx) + (int)(d >> s & 255) * wx;
                 int val = (top * (256 - wy) + bot * wy) >> 16;
-                ch[k] = (val * (255 - tint) + t * tint) / 255;
+                ch[k] = (val * (255 - alpha) + (int)(tint >> s & 255) * alpha) / 255;
             }
             total += .114 * ch[0] + .587 * ch[1] + .299 * ch[2];
             o[x] = 0xFF000000 | ch[2] << 16 | ch[1] << 8 | ch[0];

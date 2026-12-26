@@ -13,6 +13,7 @@ void wake() {}
 void turnOn() {}
 void turnOff() {}
 void quitApp() {}
+void rebuild() {}
 void toggleMacKeys() {}
 bool startsWithWindows() { return true; }
 void setStartWithWindows(bool) {}

@@ -3,16 +3,32 @@
 1 RT_MANIFEST "app.manifest"
 101 RCDATA "../assets/Inter-Medium.ttf"
 102 RCDATA "../assets/Inter-Bold.ttf"
+201 RCDATA "icons/explorer.jpg"
+202 RCDATA "icons/settings.jpg"
+203 RCDATA "icons/terminal.jpg"
+204 RCDATA "icons/notepad.jpg"
+205 RCDATA "icons/calculator.jpg"
+206 RCDATA "icons/photos.jpg"
+207 RCDATA "icons/store.jpg"
+208 RCDATA "icons/camera.jpg"
+209 RCDATA "icons/clock.jpg"
+210 RCDATA "icons/paint.jpg"
+211 RCDATA "icons/snip.jpg"
+212 RCDATA "icons/taskmgr.jpg"
+213 RCDATA "icons/media.jpg"
+214 RCDATA "icons/launchpad.jpg"
+215 RCDATA "icons/bin-empty.png"
+216 RCDATA "icons/bin-full.png"
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
+FILEVERSION 2,0,0,0
+PRODUCTVERSION 2,0,0,0
 BEGIN
   BLOCK "StringFileInfo" BEGIN
     BLOCK "040904b0" BEGIN
       VALUE "FileDescription", "DockBar"
       VALUE "ProductName", "DockBar"
-      VALUE "FileVersion", "1.0"
-      VALUE "ProductVersion", "1.0"
+      VALUE "FileVersion", "2.0"
+      VALUE "ProductVersion", "2.0"
       VALUE "OriginalFilename", "DockBar.exe"
     END
   END

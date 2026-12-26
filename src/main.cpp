@@ -49,6 +49,7 @@ static void shortcut(const wstring& lnk, const wstring& exe, const wchar_t* args
     sl->Release();
 }
 static wstring lnkOn() { return knownFolder(FOLDERID_Programs) + L"\\DockBar.lnk"; }
+static wstring lnkSet() { return knownFolder(FOLDERID_Programs) + L"\\DockBar Settings.lnk"; }
 static wstring lnkOff() { return knownFolder(FOLDERID_Programs) + L"\\Turn off DockBar.lnk"; }
 
 static void tell(Cmd c) {
@@ -80,16 +81,17 @@ static bool install() {
     RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, APP_NAME);
     auto set = [](const wchar_t* n, const wstring& v) { RegSetKeyValueW(HKEY_CURRENT_USER, UNINST, n, REG_SZ, v.c_str(), (DWORD)(v.size() + 1) * 2); };
     set(L"DisplayName", APP_NAME);
-    set(L"DisplayVersion", L"1.0");
+    set(L"DisplayVersion", APP_VERSION);
     set(L"DisplayIcon", to);
     set(L"UninstallString", un);
     DWORD one = 1;
     RegSetKeyValueW(HKEY_CURRENT_USER, UNINST, L"NoModify", REG_DWORD, &one, 4);
     RegSetKeyValueW(HKEY_CURRENT_USER, UNINST, L"NoRepair", REG_DWORD, &one, 4);
     shortcut(lnkOn(), to, L"--on", L"Turn on the Mac-style dock and menu bar");
+    shortcut(lnkSet(), to, L"--settings", L"Change how DockBar looks and works");
     shortcut(lnkOff(), to, L"--off", L"Bring back the normal Windows taskbar");
     regSet(L"Enabled", 1);
-    ShellExecuteW(nullptr, nullptr, to.c_str(), L"--on", installDir().c_str(), SW_SHOWNORMAL);
+    ShellExecuteW(nullptr, nullptr, to.c_str(), L"--settings", installDir().c_str(), SW_SHOWNORMAL);
     return true;
 }
 static int uninstall() {
@@ -103,6 +105,17 @@ static int uninstall() {
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\DockBar");
     DeleteFileW(lnkOn().c_str());
     DeleteFileW(lnkOff().c_str());
+    DeleteFileW(lnkSet().c_str());
+    WIN32_FIND_DATAW fd;
+    wstring icons = dataDir() + L"\\Icons";
+    HANDLE f = FindFirstFileW((icons + L"\\*").c_str(), &fd);
+    if (f != INVALID_HANDLE_VALUE) {
+        do if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) DeleteFileW((icons + L"\\" + fd.cFileName).c_str());
+        while (FindNextFileW(f, &fd));
+        FindClose(f);
+    }
+    RemoveDirectoryW(icons.c_str());
+    RemoveDirectoryW(dataDir().c_str());
     MessageBoxW(nullptr, L"DockBar has been removed.", APP_NAME, MB_ICONINFORMATION | MB_SETFOREGROUND);
     if (ieq(selfPath(), installExe())) { // a running program cannot delete itself, so a short command does it afterwards
         wstring cmd = L"cmd.exe /d /c ping -n 3 127.0.0.1 >nul & del /q \"" + installExe() + L"\" & rmdir \"" + installDir() + L"\"";
@@ -143,7 +156,7 @@ static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG 
     if (ev == EVENT_SYSTEM_FOREGROUND || ev == EVENT_OBJECT_SHOW || ev == EVENT_OBJECT_UNCLOAKED) flyoutSeen(h);
     SetTimer(gCtl, T_REFRESH, 90, nullptr);
 }
-static void rebuild() {
+void rebuild() {
     if (!gOn) return;
     sWallSig = wallpaperSignature();
     barsDestroy();
@@ -179,7 +192,7 @@ static void checkFullscreen() {
         if (!shell && GetWindowRect(h, &r) && r.left <= mr.left && r.top <= mr.top && r.right >= mr.right && r.bottom >= mr.bottom) fs = m;
     }
     barsHideFor(fs);
-    dockSetHidden(taskbarPeeking() || (fs && fs == primaryMonitor()));
+    dockSetHidden(taskbarPeeking() || (fs && fs == dockMonitor()));
 }
 
 void toggleMacKeys() {
@@ -213,6 +226,7 @@ void turnOn() {
     SetTimer(gCtl, T_FAST, 100, nullptr);
     checkTrash();
     if (regGet(L"MacKeys", 0)) macKeysStart();
+    settingsRefresh();
 }
 static void tearDown() {
     if (!gOn) return;
@@ -231,6 +245,7 @@ void turnOff() {
     regSet(L"Enabled", 0);
     tearDown();
     trayIcon(true);
+    settingsRefresh();
 }
 void quitApp() {
     tearDown();
@@ -279,18 +294,24 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_MENU: menuPoll(); break;
         }
         return 0;
-    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); return 0;
+    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); return 0;
+    case WM_ICON_PICKED: {
+        std::unique_ptr<IconPick> p((IconPick*)l);
+        if (!p->path.empty()) setCustomIcon(p->key, p->path);
+        return 0;
+    }
     case WM_TRASH_STATE: dockTrash(w != 0); return 0;
     case WM_DISPLAYCHANGE: SetTimer(h, T_REBUILD, 500, nullptr); return 0;
     case WM_DPICHANGED: SetTimer(h, T_REBUILD, 500, nullptr); return 0;
     case WM_SETTINGCHANGE:
-        if (w == SPI_SETDESKWALLPAPER || (l && !lstrcmpiW((LPCWSTR)l, L"ImmersiveColorSet"))) SetTimer(h, T_WALL, 700, nullptr);
+        if (w == SPI_SETDESKWALLPAPER || (l && !lstrcmpiW((LPCWSTR)l, L"ImmersiveColorSet"))) { SetTimer(h, T_WALL, 700, nullptr); settingsRefresh(); }
         return 0;
     case WM_TIMECHANGE: if (gOn) barsStatus(); return 0;
     case WM_POWERBROADCAST: if (gOn) barsStatus(); return TRUE;
     case WM_HOTKEY: gOn ? turnOff() : turnOn(); return 0;
     case WM_COMMAND_LINE:
-        if (w == CMD_ON) turnOn();
+        if (w == CMD_SETTINGS || (w == CMD_ON && gOn)) showSettings(); // opening DockBar again shows its window
+        else if (w == CMD_ON) turnOn();
         else if (w == CMD_OFF) turnOff();
         else if (w == CMD_TOGGLE) gOn ? turnOff() : turnOn();
         else if (w == CMD_QUIT) quitApp();
@@ -300,11 +321,12 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (l == WM_RBUTTONUP) {
             POINT p;
             GetCursorPos(&p);
-            MenuItem a, b, c;
+            MenuItem a, b, c, d;
             a.text = L"Turn On DockBar"; a.fn = turnOn;
             b.text = L"Start with Windows"; b.checked = startsWithWindows(); b.fn = [] { setStartWithWindows(!startsWithWindows()); };
             c.text = L"Quit DockBar"; c.fn = quitApp;
-            openMenu({a, b, menuSep(), c}, p, MENU_ABOVE);
+            d.text = L"DockBar Settings\u2026"; d.fn = showSettings;
+            openMenu({a, d, b, menuSep(), c}, p, MENU_ABOVE);
         }
         return 0;
     case WM_QUERYENDSESSION: return TRUE;
@@ -341,7 +363,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
 
     CreateMutexW(nullptr, TRUE, L"Local\\DockBarRunning");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
-        tell(has(L"--off") ? CMD_OFF : has(L"--toggle") ? CMD_TOGGLE : has(L"--quit") ? CMD_QUIT : CMD_ON);
+        tell(has(L"--off") ? CMD_OFF : has(L"--toggle") ? CMD_TOGGLE : has(L"--quit") ? CMD_QUIT : has(L"--settings") ? CMD_SETTINGS : CMD_ON);
         return 0;
     }
     if (has(L"--off") || has(L"--quit")) { // nothing is running: restore any outstanding desktop changes
@@ -354,6 +376,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     G::GdiplusStartupInput gi;
     G::GdiplusStartup(&tok, &gi, nullptr);
     initFonts();
+    loadPrefs();
     SetUnhandledExceptionFilter(onCrash);
     sTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
 
@@ -368,10 +391,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
 
     // At sign-in DockBar can start before Explorer has made its taskbar.
     for (int i = 0; i < 60 && has(L"--startup") && !FindWindowW(L"Shell_TrayWnd", nullptr); i++) Sleep(250);
-    if (has(L"--startup") && !regGet(L"Enabled", 1)) {
+    if ((has(L"--startup") || has(L"--settings")) && !regGet(L"Enabled", 1)) {
         restoreDesktop();
         trayIcon(true);
     } else turnOn();
+    if (has(L"--settings")) showSettings();
 
     double last = nowSec();
     MSG msg;

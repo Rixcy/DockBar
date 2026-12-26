@@ -1,7 +1,9 @@
+// The dock. Positions are measured along the dock (x) and away from its screen edge (cross), so that one set of
+// code serves the bottom, left and right edges.
 #include "common.h"
 #include <cmath>
 
-enum Kind { K_APP, K_SEP, K_TRASH };
+enum Kind { K_APP, K_SEP, K_DIVIDER, K_TRASH }; // K_SEP is the user's own; the divider before the bin is always there
 struct Item {
     Kind kind = K_APP;
     Pin pin;
@@ -10,84 +12,132 @@ struct Item {
     float appear = 0;           // 0..1, animates in and out
     float slide = 0;            // leftover offset after a reorder
     double bounce = 0;          // launch time, 0 when idle
-    float x = 0, w = 0;         // current layout, window coordinates
+    float x = 0, w = 0;         // current layout, along the dock, window coordinates
     bool launchpad() const { return pin.aumid == L"@launchpad"; }
+    bool line() const { return kind == K_SEP || kind == K_DIVIDER; }
+    bool movable() const { return kind == K_APP || kind == K_SEP; }
 };
 typedef std::shared_ptr<Item> ItemPtr;
+enum Grab { G_NONE, G_ITEM, G_RESIZE, G_MOVE };
 
 static struct Dock {
     HWND hwnd = nullptr;
     HMONITOR mon = nullptr;
-    RECT mr{};
+    RECT mr{};                  // the monitor, without the menu bar when the dock is on a side
+    int edge = EDGE_BOTTOM;
     float s = 1, cell = 58;
     int x = 0, y = 0;           // window position on screen
     Surface surf;
     vector<ItemPtr> items;
-    vector<DWORD> glass;        // blurred wallpaper behind the dock, as wide as the monitor
+    vector<DWORD> glass;        // blurred wallpaper behind the dock, along the whole screen edge
+    RECT glassAt{};
     int capW = 0, skinH = 0, skinPad = 0;
-    vector<DWORD> shadow, body, rim; // the panel's rounded shape: left cap, one middle column, right cap
-    bool dark = false, dirty = true, hidden = false, trashFull = false;
+    vector<DWORD> shadow, body, rim; // the panel's rounded shape: one cap, one middle column, the other cap
+    bool light = false;         // the panel is light, so marks on it are dark
+    bool dirty = true, hidden = false, trashFull = false, live = false, preview = false;
     float mag = 0, hide = 0;    // hover zoom and auto-hide progress, 0..1
-    float mouse = 0;            // last hover position, window coordinates
+    float mouse = 0;            // last hover position along the dock
     bool hover = false, atEdge = false;
     double leftAt = 0;
-    float left = 0, right = 0;  // glass extents
+    float left = 0, right = 0;  // panel extents along the dock
     ItemPtr hot, press, drag, menuFor;
-    POINT pressAt{};
-    float dragX = 0, dragY = 0;
-    HWND lastFg = nullptr;
+    Grab grab = G_NONE;
+    bool moved = false;         // the pointer went far enough for a press to become a drag
+    POINT pressAt{};            // screen
+    int sizeAt = 0;
+    float dragX = 0, dragC = 0;
+    RECT barAt{};               // reserved strip as last requested
+    int barEdge = -1;
 } D;
 
-static bool magnify() { return regGet(L"Magnify", 1) != 0; }
-static bool autoHide() { return regGet(L"AutoHide", 0) != 0; }
-static const float SIZES[3] = {46, 58, 72};
-static const float ZOOM = 1.55f;
+static bool vertical() { return D.edge != EDGE_BOTTOM; }
+static float length() { return (float)(vertical() ? D.surf.h : D.surf.w); }
+static float depth() { return (float)(vertical() ? D.surf.w : D.surf.h); }
+static float along(POINT scr) { return (float)(vertical() ? scr.y - D.y : scr.x - D.x); }
+static float cross(POINT scr) { // from the screen edge inwards
+    return (float)(D.edge == EDGE_BOTTOM ? D.mr.bottom - scr.y : D.edge == EDGE_LEFT ? scr.x - D.mr.left : D.mr.right - scr.x);
+}
+static G::PointF at(float x, float c) { // window coordinates of a point
+    return D.edge == EDGE_BOTTOM ? G::PointF(x, D.surf.h - c) : D.edge == EDGE_LEFT ? G::PointF(c, x) : G::PointF(D.surf.w - c, x);
+}
+static G::RectF box(float x, float c, float w, float h) { // w along, h away from the edge
+    G::PointF a = at(x, c), b = at(x + w, c + h);
+    return G::RectF(min(a.X, b.X), min(a.Y, b.Y), std::fabs(a.X - b.X), std::fabs(a.Y - b.Y));
+}
+static POINT cursor() { POINT p; GetCursorPos(&p); return p; }
 
+static float gap() { return 6 * D.s; }                    // between the panel and the screen edge
 static float glassH() { return D.cell + 9 * D.s; }
-static float glassBottom() { return D.surf.h - 6 * D.s; }
-static float baseW(const Item& i) { return i.kind == K_SEP ? D.cell * .28f : D.cell; }
+static float endPad() { return 8 * D.s; }                 // empty glass at each end, also the handle for moving the dock
+static float iconBase() { return gap() + 4.5f * D.s; }
+static float hideBy() { return D.hide * (glassH() + 14 * D.s); }
+static float baseW(const Item& i) { return i.line() ? D.cell * .28f : D.cell; }
+static float zoomed() { return max(gP.zoom * D.s, D.cell); }    // size of the icon under the pointer
 
 void dockInvalidate() { D.dirty = true; wake(); }
+HMONITOR dockMonitor() {
+    struct Find { wstring name; HMONITOR m; } f{gP.display, nullptr};
+    if (!f.name.empty()) EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM p) -> BOOL {
+        MONITORINFOEXW mi;
+        mi.cbSize = sizeof mi;
+        if (GetMonitorInfoW(m, (MONITORINFO*)&mi) && ((Find*)p)->name == mi.szDevice) ((Find*)p)->m = m;
+        return TRUE;
+    }, (LPARAM)&f);
+    return f.m ? f.m : primaryMonitor();
+}
 
-static IconReq reqFor(const Pin& p) { return {p.key(), p.aumid, p.exe, p.iconPath, p.iconIdx}; }
-static IconPtr iconFor(const Item& i) {
-    return i.kind == K_TRASH ? trashIcon(D.trashFull) : i.launchpad() ? launchpadIcon() : findIcon(reqFor(i.pin));
+static IconReq reqFor(const Item& i) {
+    if (i.kind == K_TRASH) return {D.trashFull ? L"@bin-full" : L"@bin-empty", L"", L"", L"", 0};
+    return {i.pin.key(), i.pin.aumid, i.pin.exe, i.pin.iconPath, i.pin.iconIdx};
+}
+static IconPtr iconFor(const Item& i) { return findIcon(reqFor(i)); }
+vector<DockApp> dockApps() {
+    vector<DockApp> v;
+    for (auto& i : D.items) if (i->kind == K_APP && !i->dying) v.push_back({i->pin.name, reqFor(*i)});
+    return v;
 }
 
 static void persist() {
     vector<Pin> v;
-    for (auto& i : D.items) if (i->kind == K_APP && i->pinned && !i->dying) v.push_back(i->pin);
+    for (auto& i : D.items) if (i->movable() && i->pinned && !i->dying) v.push_back(i->pin);
     savePins(v);
 }
 
 // ---------- Layout ----------
+// The Mac's magnification: the dock is stretched like a rubber band around the pointer, most at the pointer and
+// fading out smoothly about three icons away. Every edge moves along one continuous curve, so icons grow into each
+// other without jitter and the dock keeps a constant length while the pointer runs along it.
+static const float REACH = 3.2f;             // in icons, on each side
+static float stretch(float room) {           // strength that makes a centred icon exactly the chosen size
+    if (!gP.magnify) return 0;
+    float c = D.cell, r = REACH * c, k = 2 * (zoomed() - c) / (c + 2 * r / (float)M_PI * std::sin((float)M_PI * c / (2 * r)));
+    return min(k, max(room, 0.f) / r);       // never longer than the screen
+}
+static float restLength() { float t = 0; for (auto& i : D.items) t += baseW(*i) * i->appear; return t; }
 static void computeLayout() {
-    float total = 0;
-    for (auto& i : D.items) total += baseW(*i) * i->appear;
-    float left0 = (D.surf.w - total) / 2, u = min(max(D.mouse - left0, 0.f), total);
-    float acc = 0, wsum = 0, pu = 0;
-    float z = magnify() ? (ZOOM - 1) * D.mag : 0;
+    float total = restLength(), left0 = (length() - total) / 2, u = min(max(D.mouse - left0, 0.f), total);
+    float k = stretch(length() - 2 * endPad() - 8 * D.s - total) * D.mag, r = REACH * D.cell;
+    auto place = [&](float e) {
+        float d = e - u, m = std::fabs(d) >= r ? std::copysign(r, d) : d + r / (float)M_PI * std::sin((float)M_PI * d / r);
+        return left0 + e + k / 2 * m;
+    };
+    float acc = 0;
     for (auto& i : D.items) {
-        float b = baseW(*i) * i->appear, c = acc + b / 2, d = std::fabs(c - u) / (D.cell * 2.6f), k = 0;
-        if (d < 1) { k = std::cos(d * (float)M_PI / 2); k *= k; }
-        i->w = b * (i->kind == K_SEP ? 1 : 1 + z * k);
-        if (u >= acc) pu = wsum + (b > 0 ? min((u - acc) / b, 1.f) : 0) * i->w;
-        acc += b;
-        wsum += i->w;
+        i->x = place(acc);
+        acc += baseW(*i) * i->appear;
+        i->w = place(acc) - i->x;
     }
-    float x = left0 + u - pu; // the spot under the pointer stays under the pointer
-    D.left = x - 5 * D.s;
-    for (auto& i : D.items) { i->x = x; x += i->w; }
-    D.right = x + 5 * D.s;
+    D.left = place(0) - endPad();
+    D.right = place(total) + endPad();
 }
 
+static float screenLength() { return (float)(vertical() ? D.mr.bottom - D.mr.top : D.mr.right - D.mr.left); }
 static void fitCell() {
     float units = 0;
-    for (auto& i : D.items) if (!i->dying) units += i->kind == K_SEP ? .28f : 1;
-    float want = SIZES[min<DWORD>(regGet(L"Size", 1), 2)] * D.s, avail = (D.mr.right - D.mr.left) * .9f;
-    D.cell = std::floor(min(want, avail / max(units, 1.f)));
+    for (auto& i : D.items) if (!i->dying) units += i->line() ? .28f : 1;
+    D.cell = std::floor(min(gP.size * D.s, screenLength() * .9f / max(units, 1.f)));
 }
-static int reserveH() { return (int)std::ceil(glassH() + 6 * D.s + 4 * D.s); }
+static int reserveH() { return (int)std::ceil(glassH() + gap() + 4 * D.s); }
 
 // The rounded panel is drawn once with GDI+ and then stretched by repeating its middle column.
 static void makeSkin() {
@@ -121,77 +171,111 @@ static void makeSkin() {
         G::RectF in = box;
         in.Inflate(-.5f * s, -.5f * s);
         roundRect(p, in, rad - .5f * s);
-        G::Pen pen(D.dark ? G::Color(60, 255, 255, 255) : G::Color(120, 255, 255, 255), s);
+        G::Pen pen(D.light ? G::Color(120, 255, 255, 255) : G::Color(52, 255, 255, 255), s);
         g.DrawPath(&pen, &p);
     });
 }
-static void drawPanel(int left, int right, int top) {
-    int mw = D.mr.right - D.mr.left, sw = D.capW * 2 + 1, pad = D.skinPad, x0 = left - pad, x1 = right + pad;
-    int gh = D.skinH - 2 * pad, org = D.x - D.mr.left;
-    for (int y = 0; y < D.skinH; y++) {
-        int py = top - pad + y;
-        if (py < 0 || py >= D.surf.h) continue;
-        DWORD* out = (DWORD*)D.surf.bits + (size_t)py * D.surf.w;
-        const DWORD *sh = &D.shadow[(size_t)y * sw], *bo = &D.body[(size_t)y * sw], *ri = &D.rim[(size_t)y * sw];
-        const DWORD* gl = &D.glass[(size_t)min(max(y - pad, 0), gh - 1) * mw];
-        for (int x = max(x0, 0); x < min(x1, D.surf.w); x++) {
-            int k = x - x0 < D.capW ? x - x0 : x1 - 1 - x < D.capW ? sw - (x1 - x) : D.capW;
-            DWORD a = bo[k] >> 24, r = ri[k], ia = 255 - a, ir = 255 - (r >> 24), g = gl[min(max(x + org, 0), mw - 1)], o = 0;
-            for (int c = 0; c < 32; c += 8) {
-                DWORD v = ((g >> c & 255) * a + (sh[k] >> c & 255) * ia) / 255;
-                o |= min<DWORD>(255, v * ir / 255 + (r >> c & 255)) << c;
-            }
-            out[x] = o;
+static void drawPanel(int left, int right, int from) { // from: distance of the panel's outer side from the screen edge
+    int sw = D.capW * 2 + 1, pad = D.skinPad, x0 = left - pad, x1 = right + pad, W = D.surf.w, H = D.surf.h;
+    int gw = D.glassAt.right - D.glassAt.left, gh = D.glassAt.bottom - D.glassAt.top;
+    int ox = D.x - D.glassAt.left, oy = D.y - D.glassAt.top;
+    auto put = [&](int x, int q, int px, int py) {
+        size_t k = (size_t)q * sw + (x - x0 < D.capW ? x - x0 : x1 - 1 - x < D.capW ? sw - (x1 - x) : D.capW);
+        DWORD sh = D.shadow[k], bo = D.body[k] >> 24, ri = D.rim[k], ia = 255 - bo, ir = 255 - (ri >> 24), o = 0;
+        DWORD g = D.glass[(size_t)min(max(py + oy, 0), gh - 1) * gw + min(max(px + ox, 0), gw - 1)];
+        for (int c = 0; c < 32; c += 8) {
+            DWORD v = ((g >> c & 255) * bo + (sh >> c & 255) * ia) / 255;
+            o |= min<DWORD>(255, v * ir / 255 + (ri >> c & 255)) << c;
         }
-    }
+        ((DWORD*)D.surf.bits)[(size_t)py * W + px] = o;
+    };
+    if (!vertical()) {
+        for (int q = 0; q < D.skinH; q++) {
+            int py = H - 1 - (from - pad + q);
+            if (py >= 0 && py < H) for (int x = max(x0, 0); x < min(x1, W); x++) put(x, q, x, py);
+        }
+    } else for (int x = max(x0, 0); x < min(x1, H); x++)
+        for (int q = 0; q < D.skinH; q++) {
+            int c = from - pad + q, px = D.edge == EDGE_LEFT ? c : W - 1 - c;
+            if (px >= 0 && px < W) put(x, q, px, x);
+        }
 }
 
-// Keeps the window only as wide as the dock can get, which keeps hovering fast on big screens.
+// Keeps the window only as long as the dock can get, which keeps hovering fast on big screens.
 static void fitWindow() {
     float total = 0;
     for (auto& i : D.items) total += baseW(*i);
-    int mw = D.mr.right - D.mr.left, step = max(2, (int)(64 * D.s)) & ~1;
-    int need = (int)(total + D.cell * 2.8f + 260 * D.s);
-    int w = min((need / step + 1) * step, mw), h = (int)(6 * D.s + 9 * D.s + D.cell * (ZOOM + .5f) + 40 * D.s);
-    int x = D.mr.left + (mw - w) / 2;
-    if (w == D.surf.w && h == D.surf.h && x == D.x) return;
-    float shift = (float)(D.x - x); // window coordinates move with the window's left edge
+    int full = (int)screenLength(), step = max(2, (int)(64 * D.s)) & ~1;
+    int need = (int)(total + stretch(1e9f) * REACH * D.cell + (vertical() ? 60 : 260) * D.s);
+    int len = min((need / step + 1) * step, full), start = (full - len) / 2;
+    // Room for the biggest icon while it bounces, and for its name.
+    int deep = (int)(iconBase() + zoomed() + max(D.cell * .5f, 12 * D.s) + (vertical() ? 250 : 40) * D.s);
+    int w = vertical() ? deep : len, h = vertical() ? len : deep;
+    int x = D.edge == EDGE_BOTTOM ? D.mr.left + start : D.edge == EDGE_LEFT ? D.mr.left : D.mr.right - w;
+    int y = D.edge == EDGE_BOTTOM ? D.mr.bottom - h : D.mr.top + start;
+    if (w == D.surf.w && h == D.surf.h && x == D.x && y == D.y) return;
+    float shift = (float)(vertical() ? D.y - y : D.x - x); // positions move with the window's start
     D.mouse += shift;
     D.dragX += shift;
-    D.pressAt.x += (LONG)shift;
     D.surf.ensure(w, h);
     D.x = x;
-    D.y = D.mr.bottom - h;
+    D.y = y;
 }
 static void place() {
     fitCell();
     fitWindow();
-    int gh = (int)glassH();
-    LONG top = D.mr.bottom - (LONG)(6 * D.s) - gh;
-    RECT g{D.mr.left, top, D.mr.right, top + gh};
-    D.dark = darkTheme();
+    LONG a = (LONG)gap(), b = a + (LONG)glassH();
+    RECT g = D.mr;
+    if (D.edge == EDGE_BOTTOM) { g.top = D.mr.bottom - b; g.bottom = D.mr.bottom - a; }
+    else if (D.edge == EDGE_LEFT) { g.left = D.mr.left + a; g.right = D.mr.left + b; }
+    else { g.left = D.mr.right - b; g.right = D.mr.right - a; }
     static Backdrop bd;
     static wstring sig;
-    wstring now = wallpaperSignature();
-    if (now != sig || !EqualRect(&bd.mon, &D.mr)) { bd = makeBackdrop(D.mon); sig = now; }
-    std::unique_ptr<G::Bitmap> strip(bd.strip(g, D.dark, D.dark ? 120 : 105));
+    RECT whole = monInfo(D.mon).rcMonitor;
+    if (!D.live || !EqualRect(&bd.mon, &whole)) {
+        wstring now = wallpaperSignature();
+        if (now != sig || !EqualRect(&bd.mon, &whole)) { bd = makeBackdrop(D.mon); sig = now; }
+    }
+    float lum = 0;
+    std::unique_ptr<G::Bitmap> strip(bd.strip(g, themeTint(uiDark()), 255 * (100 - gP.dockClear) / 100, &lum));
+    D.light = lum > .52f;
     D.glass = pixels(strip.get());
+    D.glassAt = g;
     makeSkin();
-    if (autoHide()) appbarRemove(D.hwnd);
-    else {
-        RECT r{D.mr.left, D.mr.bottom - reserveH(), D.mr.right, D.mr.bottom};
-        appbarSet(D.hwnd, ABE_BOTTOM, r);
+    if (!D.live) {
+        RECT r = D.mr;
+        if (D.edge == EDGE_BOTTOM) r.top = r.bottom - reserveH();
+        else if (D.edge == EDGE_LEFT) r.right = r.left + reserveH();
+        else r.left = r.right - reserveH();
+        if (gP.autoHide) { appbarRemove(D.hwnd); D.barEdge = -1; }
+        else {
+            if (D.barEdge != D.edge) appbarRemove(D.hwnd);
+            static const UINT ABE[3] = {ABE_BOTTOM, ABE_LEFT, ABE_RIGHT};
+            // Asking again for the same strip would make every maximised window lay itself out for nothing.
+            if (D.barEdge != D.edge || !EqualRect(&r, &D.barAt)) appbarSet(D.hwnd, ABE[D.edge], r);
+            D.barEdge = D.edge;
+            D.barAt = r;
+        }
     }
     D.dirty = true;
 }
 void dockLayout() {
     if (!D.hwnd) return;
-    D.mon = primaryMonitor();
+    if (D.edge != gP.edge) { D.hot = nullptr; D.hover = false; D.mag = 0; }
+    D.edge = gP.edge;
+    D.mon = dockMonitor();
     D.mr = monInfo(D.mon).rcMonitor;
     D.s = dpiScale(D.mon);
+    if (vertical()) D.mr.top += barHeight(D.mon);
     place();
     wake();
 }
+void dockLive(bool on) {
+    if (on == D.live) return;
+    D.live = on;
+    if (!on) dockLayout();
+}
+void dockPreviewZoom(bool on) { D.preview = on; dockInvalidate(); }
 
 // ---------- Keeping up with open windows ----------
 void dockRefreshApps() {
@@ -229,7 +313,7 @@ void dockRefreshApps() {
     }
     if (!fresh.empty()) {
         size_t at = 0;
-        for (size_t k = 0; k < D.items.size(); k++) if (D.items[k]->kind == K_APP) at = k + 1;
+        for (size_t k = 0; k < D.items.size(); k++) if (D.items[k]->movable()) at = k + 1;
         for (auto& f : fresh) { f->wins = next[f.get()]; D.items.insert(D.items.begin() + at++, f); alive++; }
     }
     float cell = D.cell;
@@ -242,69 +326,89 @@ static void dot(G::Graphics& g, float cx, float cy, float r, G::Color c) {
     G::SolidBrush b(c);
     g.FillEllipse(&b, cx - r, cy - r, 2 * r, 2 * r);
 }
-static void bubble(G::Graphics& g, const wstring& text, float cx, float bottom) {
-    float s = D.s, w = textWidth(text, F_TEXT, 13 * s) + 24 * s, h = 27 * s, a = 6 * s;
-    float x = min(max(cx - w / 2, 4 * s), D.surf.w - w - 4 * s);
-    G::RectF r(x, bottom - a - h, w, h);
+static void bubble(G::Graphics& g, const wstring& text, float x, float c) { // points at (x, c)
+    float s = D.s, w = min(textWidth(text, F_TEXT, 13 * s), 210 * s) + 24 * s, h = 27 * s, a = 6 * s;
+    G::PointF tip = at(x, c), q[3];
+    G::RectF r;
+    if (D.edge == EDGE_BOTTOM) {
+        r = G::RectF(min(max(tip.X - w / 2, 4 * s), D.surf.w - w - 4 * s), tip.Y - a - h, w, h);
+        q[0] = {tip.X - a, tip.Y - a - .5f}; q[1] = {tip.X + a, tip.Y - a - .5f};
+    } else {
+        float d = D.edge == EDGE_LEFT ? 1.f : -1.f, side = tip.X + d * a;
+        r = G::RectF(d > 0 ? side : side - w, tip.Y - h / 2, w, h);
+        q[0] = {side + d * .5f, tip.Y - a}; q[1] = {side + d * .5f, tip.Y + a};
+    }
+    q[2] = tip;
     G::GraphicsPath p(G::FillModeWinding);
     roundRect(p, r, 7 * s);
-    G::PointF tri[3] = {{cx - a, r.GetBottom() - .5f}, {cx + a, r.GetBottom() - .5f}, {cx, r.GetBottom() + a}};
-    p.AddPolygon(tri, 3);
-    G::SolidBrush b(D.dark ? G::Color(238, 52, 52, 56) : G::Color(240, 240, 240, 243));
+    p.AddPolygon(q, 3);
+    bool dark = uiDark();
+    G::SolidBrush b(dark ? G::Color(238, 52, 52, 56) : G::Color(240, 240, 240, 243));
     for (int i = 3; i > 0; i--) {
         G::Pen sh(G::Color(14, 0, 0, 0), i * 2 * s);
         sh.SetLineJoin(G::LineJoinRound);
         g.DrawPath(&sh, &p);
     }
     g.FillPath(&b, &p);
-    drawText(g, text, F_TEXT, 13 * s, D.dark ? G::Color(255, 245, 245, 247) : G::Color(255, 28, 28, 30), r, G::StringAlignmentCenter);
+    G::RectF t = r;
+    t.Inflate(-10 * s, 0);
+    drawText(g, text, F_TEXT, 13 * s, dark ? G::Color(255, 245, 245, 247) : G::Color(255, 28, 28, 30), t, G::StringAlignmentCenter);
 }
 static float bounceY(const Item& i, double now) {
     if (!i.bounce) return 0;
     double t = std::fmod(now - i.bounce, .62) / .62;
     return (float)(4 * t * (1 - t)) * D.cell * .42f;
 }
+static bool draggedOut() { return D.dragC > gap() + glassH() + D.cell * .5f; }
 static void render() {
-    float s = D.s, gb = glassBottom(), gh = glassH(), off = D.hide * (gh + 14 * s);
+    float s = D.s, gh = glassH(), off = hideBy(), base = iconBase() - off;
     double now = nowSec();
     D.surf.clear();
     auto g = D.surf.gfx();
     if (D.hide < 1) {
-        int l = (int)std::lround(D.left), r = (int)std::lround(D.right), top = (int)(gb + off) - (int)gh;
-        drawPanel(l, r, top);
-        // Nearly invisible strip down to the screen edge, so a click at the very bottom still counts.
-        for (int y = max(0, top + (int)gh); y < D.surf.h; y++)
-            for (int x = max(l, 0); x < min(r, D.surf.w); x++) {
-                DWORD& p = ((DWORD*)D.surf.bits)[(size_t)y * D.surf.w + x];
+        int l = (int)std::lround(D.left), r = (int)std::lround(D.right);
+        drawPanel(l, r, (int)(gap() - off));
+        // Nearly invisible strip up to the screen edge, so a click at the very edge still counts.
+        for (int c = 0; c < (int)gap(); c++)
+            for (int x = max(l, 0); x < min(r, (int)length()); x++) {
+                int px = D.edge == EDGE_BOTTOM ? x : D.edge == EDGE_LEFT ? c : D.surf.w - 1 - c, py = D.edge == EDGE_BOTTOM ? D.surf.h - 1 - c : x;
+                DWORD& p = ((DWORD*)D.surf.bits)[(size_t)py * D.surf.w + px];
                 if (!(p >> 24)) p = 0x01000000;
             }
     }
-    float base = gb - 6.5f * s + off;
-    G::Color ink = D.dark ? G::Color(220, 255, 255, 255) : G::Color(200, 20, 20, 24);
+    G::Color ink = D.light ? G::Color(200, 20, 20, 24) : G::Color(220, 255, 255, 255);
     for (auto& i : D.items) {
-        if (i == D.drag) continue;
+        if (i == D.drag && i->kind == K_APP) continue;
         float x = i->x + i->slide, w = i->w;
-        if (i->kind == K_SEP) {
-            G::SolidBrush b(D.dark ? G::Color(70, 255, 255, 255) : G::Color(60, 0, 0, 0));
-            g->FillRectangle(&b, x + w / 2 - .5f * s, gb - gh + 12 * s + off, max(1.f, s), gh - 24 * s);
+        if (i->line()) {
+            if (i == D.drag && draggedOut()) continue;
+            bool strong = i == D.hot || i == D.drag || (i == D.press && D.grab == G_RESIZE);
+            BYTE a = (BYTE)((strong ? 130 : 66) * i->appear);
+            G::SolidBrush b(D.light ? G::Color(a, 0, 0, 0) : G::Color(a, 255, 255, 255));
+            float t = max(1.f, s), pad = gh * .17f;
+            g->FillRectangle(&b, box(x + w / 2 - t / 2, gap() - off + pad, t, gh - 2 * pad));
             continue;
         }
-        drawIcon(D.surf, iconFor(*i), x, base - w - bounceY(*i, now) + 2 * s, w, i->appear);
-        if (!i->wins.empty()) dot(*g, x + w / 2, gb - 4.5f * s + off, 2 * s * min(1.f, i->appear), ink);
+        G::RectF r = box(x, base + bounceY(*i, now), w, w);
+        drawIcon(D.surf, iconFor(*i), r.X, r.Y, w, i->appear);
+        if (gP.dots && !i->wins.empty()) { G::PointF p = at(x + w / 2, iconBase() - off); dot(*g, p.X, p.Y, 2 * s * min(1.f, i->appear), ink); }
     }
     if (D.drag) {
-        bool out = D.dragY < gb - gh - D.cell * .5f;
-        float w = D.cell * 1.08f, x = D.dragX - w / 2, room = out ? 34 * s : 0; // room for the label
-        float y = min(max(D.dragY - w / 2, room), D.surf.h - w);
-        drawIcon(D.surf, iconFor(*D.drag), x, y, w, out ? .6f : 1);
-        if (out && D.drag->pinned) bubble(*g, L"Remove", D.dragX, y + 6 * s);
-    } else if (D.hot && D.hot->kind != K_SEP && D.mag > .3f && !menuOpen() && D.hide < .5f)
-        bubble(*g, D.hot->kind == K_TRASH ? L"Recycle Bin" : D.hot->pin.name, D.hot->x + D.hot->w / 2, base - D.hot->w + 10 * s - bounceY(*D.hot, now));
+        bool out = draggedOut();
+        if (D.drag->kind == K_APP) {
+            float w = D.cell * 1.08f, room = out ? 34 * s : 0, c = min(max(D.dragC - w / 2, 0.f), depth() - w - room); // room for the label
+            G::RectF r = box(D.dragX - w / 2, c, w, w);
+            drawIcon(D.surf, iconFor(*D.drag), r.X, r.Y, w, out ? .6f : 1);
+            if (out && D.drag->pinned) bubble(*g, L"Remove", D.dragX, c + w - 4 * s);
+        } else if (out) bubble(*g, L"Remove", D.dragX, min(D.dragC, depth() - 44 * s));
+    } else if (D.hot && !D.hot->line() && D.mag > .3f && !D.preview && !menuOpen() && D.hide < .5f)
+        bubble(*g, D.hot->kind == K_TRASH ? L"Recycle Bin" : D.hot->pin.name, D.hot->x + D.hot->w / 2, base + D.hot->w - 2 * s + bounceY(*D.hot, now));
     g.reset();
     D.surf.present(D.hwnd, D.x, D.y);
 }
 
 // ---------- Animation ----------
+static void dragMove(POINT c);
 static ItemPtr itemAt(float x) {
     for (auto& i : D.items) if (x >= i->x && x < i->x + i->w) return i;
     return nullptr;
@@ -319,21 +423,20 @@ bool dockTick(double dt) {
     if (!D.hwnd || D.hidden) return false;
     double now = nowSec();
     bool busy = false;
-    POINT p;
-    GetCursorPos(&p);
-    float mx = (float)(p.x - D.x), my = (float)(p.y - D.y), gb = glassBottom(), off = D.hide * (glassH() + 14 * D.s);
+    POINT p = cursor();
+    float mx = along(p), mc = cross(p) + hideBy();
 
-    bool was = D.hover, over = false;
-    if (D.hide < .9f && p.y < D.mr.bottom && mx >= D.left && mx < D.right) {
+    bool was = D.hover, over = false, sizing = D.moved && (D.grab == G_RESIZE || D.grab == G_MOVE);
+    if (D.hide < .9f && cross(p) >= 0 && mx >= D.left && mx < D.right) {
         ItemPtr i = itemAt(mx);
-        float top = gb - max(glassH(), i && D.mag > .1f ? i->w + 4 * D.s : 0.f) + off;
-        over = my >= top;
+        over = mc <= max(gap() + glassH(), i && !i->line() && D.mag > .1f ? iconBase() + i->w : 0.f);
         if (over) { // ignore the pointer when another window sits between it and the dock
             HWND w = WindowFromPoint(p);
-            over = w == D.hwnd || D.drag || (was && my >= gb - glassH() + off && !w);
+            over = w == D.hwnd || D.drag || (was && mc <= gap() + glassH() && !w);
         }
     }
-    if (menuOpen() && D.menuFor) over = was;
+    if (sizing) { over = was; D.hot = nullptr; }
+    else if (menuOpen() && D.menuFor) over = was;
     else if (over && !D.drag) {
         if (mx != D.mouse) { D.mouse = mx; D.dirty = true; }
         ItemPtr i = itemAt(mx);
@@ -341,11 +444,13 @@ bool dockTick(double dt) {
     }
     D.hover = over;
     if (was && !over) { D.leftAt = now; D.dirty = true; }
-    if (!over && !(menuOpen() && D.menuFor) && D.mag < .3f) D.hot = nullptr;
+    if (!over && !(menuOpen() && D.menuFor) && D.mag < .3f && D.hot) { D.hot = nullptr; D.dirty = true; }
+    if (D.preview) D.mouse = length() / 2;
+    if (D.drag) { dragMove(p); busy = true; } // the icons may still be settling under a pointer that has stopped
 
-    if (approach(D.mag, over && !D.drag ? 1.f : 0.f, 16, dt)) { D.dirty = busy = true; }
+    if (approach(D.mag, (over && !D.drag && !sizing) || D.preview ? 1.f : 0.f, 18, dt)) { D.dirty = busy = true; }
 
-    bool wantHide = autoHide() && !D.hover && !D.atEdge && !D.drag && !(menuOpen() && D.menuFor) && now - D.leftAt > .35;
+    bool wantHide = gP.autoHide && !D.hover && !D.atEdge && !D.drag && !sizing && !D.preview && !(menuOpen() && D.menuFor) && now - D.leftAt > .35;
     if (approach(D.hide, wantHide ? 1.f : 0.f, 14, dt)) { D.dirty = busy = true; }
 
     for (size_t k = 0; k < D.items.size();) {
@@ -358,9 +463,8 @@ bool dockTick(double dt) {
             if (age > 6 && phase < dt * 1.5) i.bounce = 0;
             D.dirty = busy = true;
         }
-        if (i.dying && i.appear == 0) { D.items.erase(D.items.begin() + k); fitCell(); D.dirty = true; } else k++;
+        if (i.dying && i.appear == 0) { D.items.erase(D.items.begin() + k); float c = D.cell; fitCell(); if (c != D.cell) place(); D.dirty = true; } else k++;
     }
-    if (D.drag) busy = true;
     if (D.dirty) {
 #ifdef FRAMELOG
         static double sum = 0, worst = 0; static int n = 0; double t0 = nowSec();
@@ -374,14 +478,14 @@ bool dockTick(double dt) {
         if (++n == 60) { fprintf(stderr, "frame avg %.1f ms, worst %.1f ms\n", sum / n * 1000, worst * 1000); sum = worst = 0; n = 0; }
 #endif
     }
-    return busy || D.hover || (autoHide() && D.hide < 1 && !D.atEdge);
+    return busy || D.hover || (gP.autoHide && D.hide < 1 && !D.atEdge);
 }
-// Slow poll, only needed to notice the pointer reaching the bottom edge of a hidden dock.
+// Slow poll, only needed to notice the pointer reaching the screen edge of a hidden dock.
 void dockPoll() {
-    if (!D.hwnd || !autoHide()) return;
-    POINT p;
-    GetCursorPos(&p);
-    bool e = !D.hidden && p.y >= D.mr.bottom - 2 && p.y < D.mr.bottom && p.x - D.x >= D.left && p.x - D.x < D.right && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000);
+    if (!D.hwnd || !gP.autoHide) return;
+    POINT p = cursor();
+    float c = cross(p), x = along(p);
+    bool e = !D.hidden && c >= 0 && c <= 2 && PtInRect(&D.mr, p) && x >= D.left && x < D.right && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000);
     if (e != D.atEdge) { D.atEdge = e; if (!e) D.leftAt = nowSec(); wake(); }
 }
 void dockSetHidden(bool h) {
@@ -397,7 +501,7 @@ void dockTrash(bool full) { if (full != D.trashFull) { D.trashFull = full; dockI
 
 // ---------- Clicks ----------
 static void openNew(const ItemPtr& i) {
-    if (!i->launchpad()) i->bounce = nowSec();
+    if (!i->launchpad() && gP.bounce) i->bounce = nowSec();
     wake();
     launchPin(i->pin);
 }
@@ -421,7 +525,7 @@ static void setPinned(const ItemPtr& i, bool pin) {
         auto at = std::find(D.items.begin(), D.items.end(), i);
         if (at != D.items.end()) D.items.erase(at);
         size_t k = 0;
-        while (k < D.items.size() && D.items[k]->kind == K_APP && D.items[k]->pinned) k++;
+        while (k < D.items.size() && D.items[k]->movable() && D.items[k]->pinned) k++;
         D.items.insert(D.items.begin() + k, i);
     }
     i->pinned = pin;
@@ -434,26 +538,49 @@ static MenuItem mi(const wstring& t, std::function<void()> f, bool chk = false, 
     m.text = t; m.fn = f; m.checked = chk; m.enabled = en;
     return m;
 }
-vector<MenuItem> dockSettingsMenu() {
-    vector<MenuItem> v;
-    auto size = [](int k) { return [k] { regSet(L"Size", k); dockLayout(); }; };
-    int cur = (int)regGet(L"Size", 1);
-    v.push_back(mi(L"Small Icons", size(0), cur == 0));
-    v.push_back(mi(L"Medium Icons", size(1), cur == 1));
-    v.push_back(mi(L"Large Icons", size(2), cur == 2));
+static ItemPtr newSeparator(const Pin& p = Pin()) {
+    auto i = std::make_shared<Item>();
+    i->kind = K_SEP;
+    i->pin = p;
+    i->pin.name = L"Separator";
+    i->pin.aumid = L"@separator";
+    i->pinned = true;
+    return i;
+}
+static void addSeparator(const ItemPtr& after) {
+    size_t k = 0, end = 0;
+    while (end < D.items.size() && D.items[end]->movable() && D.items[end]->pinned) end++;
+    k = std::find(D.items.begin(), D.items.end(), after) - D.items.begin() + 1;
+    D.items.insert(D.items.begin() + min(k, end), newSeparator()); // among the pinned apps
+    persist();
+    place();
+    wake();
+}
+void dockAddSeparator() { if (D.hwnd) addSeparator(nullptr); }
+static void setPref(int Prefs::*f, int v) {
+    gP.*f = v;
+    savePrefs();
+    D.leftAt = nowSec();
+    dockLayout();
+    settingsRefresh();
+}
+static void addDockItems(vector<MenuItem>& v) {
+    v.push_back(mi(L"Magnification", [] { setPref(&Prefs::magnify, !gP.magnify); }, gP.magnify));
+    v.push_back(mi(L"Automatically Hide the Dock", [] { setPref(&Prefs::autoHide, !gP.autoHide); }, gP.autoHide));
+    v.push_back(mi(L"Lock the Dock", [] { setPref(&Prefs::locked, !gP.locked); }, gP.locked));
     v.push_back(menuSep());
-    v.push_back(mi(L"Magnification", [] { regSet(L"Magnify", !magnify()); dockInvalidate(); }, magnify()));
-    v.push_back(mi(L"Automatically Hide the Dock", [] { regSet(L"AutoHide", !autoHide()); D.leftAt = nowSec(); dockLayout(); }, autoHide()));
+    static const wchar_t* AT[3] = {L"Position on Bottom", L"Position on Left", L"Position on Right"};
+    for (int e : {EDGE_LEFT, EDGE_BOTTOM, EDGE_RIGHT}) v.push_back(mi(AT[e], [e] { setPref(&Prefs::edge, e); }, gP.edge == e));
     v.push_back(menuSep());
     addCursorOptions(v);
-    return v;
 }
 static void contextMenu(const ItemPtr& i) {
     vector<MenuItem> v;
-    if (!i || i->kind == K_SEP) {
-        v = dockSettingsMenu();
+    if (!i || i->line()) {
+        v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
+        if (i && i->kind == K_SEP) v.push_back(mi(L"Remove Separator", [i] { i->dying = true; persist(); dockInvalidate(); }));
         v.push_back(menuSep());
-        v.push_back(mi(L"Turn Off DockBar", turnOff));
+        addDockItems(v);
     } else if (i->kind == K_TRASH) {
         v.push_back(mi(L"Open", [] { openUri(L"shell:RecycleBinFolder"); }));
         v.push_back(menuSep());
@@ -470,24 +597,30 @@ static void contextMenu(const ItemPtr& i) {
         if (!v.empty()) v.push_back(menuSep());
         v.push_back(mi(i->wins.empty() || i->launchpad() ? L"Open" : L"Open New Window", [i] { openNew(i); }));
         v.push_back(mi(L"Keep in Dock", [i] { setPinned(i, !i->pinned); }, i->pinned));
+        v.push_back(mi(L"Change Icon\u2026", [i] { pickIcon(i->pin.key()); }));
+        v.push_back(menuSep());
+        v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
         if (!i->wins.empty()) {
             v.push_back(menuSep());
             v.push_back(mi(L"Quit", [i] { for (HWND h : i->wins) PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0); }));
         }
     }
-    float cx = i ? i->x + i->w / 2 : D.mouse, h = i && i->kind != K_SEP ? i->w : 0;
-    POINT a{D.x + (LONG)cx, D.y + (LONG)(glassBottom() - max(glassH(), h) - 6 * D.s)};
+    v.push_back(menuSep());
+    v.push_back(mi(L"DockBar Settings\u2026", showSettings));
+    if (!i || i->line()) v.push_back(mi(L"Turn Off DockBar", turnOff));
+    G::PointF q = at(i ? i->x + i->w / 2 : D.mouse, iconBase() + (gP.magnify ? zoomed() : D.cell) + 6 * D.s);
+    POINT a{D.x + (LONG)q.X, D.y + (LONG)q.Y};
     D.menuFor = i ? i : std::make_shared<Item>();
-    openMenu(v, a, MENU_ABOVE, [] { D.menuFor = nullptr; D.leftAt = nowSec(); dockInvalidate(); });
+    openMenu(v, a, D.edge == EDGE_BOTTOM ? MENU_ABOVE : D.edge == EDGE_LEFT ? MENU_RIGHT : MENU_LEFT, [] { D.menuFor = nullptr; D.leftAt = nowSec(); dockInvalidate(); });
     dockInvalidate();
 }
 
 static void dragMove(POINT c) {
-    D.dragX = (float)c.x;
-    D.dragY = (float)c.y;
+    D.dragX = along(c);
+    D.dragC = cross(c);
     auto& v = D.items;
     int from = (int)(std::find(v.begin(), v.end(), D.drag) - v.begin()), n = 0;
-    while (n < (int)v.size() && v[n]->kind == K_APP) n++;
+    while (n < (int)v.size() && v[n]->movable()) n++;
     computeLayout();
     int to = from;
     while (to + 1 < n && D.dragX > v[to + 1]->x + v[to + 1]->w / 2) to++;
@@ -508,22 +641,57 @@ static void dragEnd(bool cancel) {
     ItemPtr d = D.drag;
     D.drag = nullptr;
     if (!d) return;
-    bool out = !cancel && D.dragY < glassBottom() - glassH() - D.cell * .5f;
+    bool out = !cancel && draggedOut();
     if (out) {
         d->pinned = false;
         if (d->wins.empty()) { d->dying = true; d->appear = 0.01f; }
     } else if (!cancel) d->pinned = true;
     // Whatever was dragged, pinned apps stay ahead of the ones that are only open.
-    auto end = std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return i->kind != K_APP; });
+    auto end = std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return !i->movable(); });
     std::stable_partition(D.items.begin(), end, [](const ItemPtr& i) { return i->pinned; });
     persist();
     dockInvalidate();
 }
 
+// ---------- Resizing and moving by hand ----------
+static void resizeTo(POINT p) {
+    int v = min(max(D.sizeAt + (int)std::lround((cross(p) - (D.edge == EDGE_BOTTOM ? D.mr.bottom - D.pressAt.y : D.edge == EDGE_LEFT
+        ? D.pressAt.x - D.mr.left : D.mr.right - D.pressAt.x)) / D.s), ICON_MIN), ICON_MAX);
+    if (v == gP.size) return;
+    gP.size = v;
+    place();
+    wake();
+}
+static void moveTo(POINT p) { // the dock jumps to whichever edge is nearest, on whichever screen
+    HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW mi;
+    mi.cbSize = sizeof mi;
+    GetMonitorInfoW(m, (MONITORINFO*)&mi);
+    RECT r = mi.rcMonitor;
+    float w = (float)(r.right - r.left), h = (float)(r.bottom - r.top);
+    float d[3] = {(r.bottom - p.y) / h, (p.x - r.left) / w, (r.right - p.x) / w};
+    int e = (int)(std::min_element(d, d + 3) - d);
+    if (e == gP.edge && m == D.mon) return;
+    gP.edge = e;
+    gP.display = m == primaryMonitor() ? L"" : mi.szDevice;
+    dockLayout();
+}
+static Grab grabFor(const ItemPtr& i) {
+    if (gP.locked) return G_NONE;
+    if (!i || (GetKeyState(VK_SHIFT) & 0x8000 && i->line())) return G_MOVE;
+    return i->kind == K_DIVIDER ? G_RESIZE : i->movable() ? G_ITEM : G_NONE;
+}
+static void endGrab(bool cancel) {
+    Grab g = D.moved ? D.grab : G_NONE;
+    D.grab = G_NONE;
+    D.press = nullptr;
+    D.moved = false;
+    if (g == G_ITEM) dragEnd(cancel);
+    else if (g == G_RESIZE || g == G_MOVE) { D.leftAt = nowSec(); dockLive(false); savePrefs(); settingsRefresh(); dockInvalidate(); }
+}
+
 static void dropped(HDROP h) {
-    POINT p;
-    DragQueryPoint(h, &p);
-    ItemPtr i = itemAt((float)p.x);
+    ItemPtr i = itemAt(along(cursor()));
     vector<wstring> files;
     for (UINT k = 0, n = DragQueryFileW(h, ~0u, nullptr, 0); k < n; k++) {
         wstring f(DragQueryFileW(h, k, nullptr, 0) + 1, 0);
@@ -547,7 +715,7 @@ static void dropped(HDROP h) {
     bool pinnedAny = false;
     for (auto& f : files) {
         Pin pin;
-        if (!pinFromFile(f, pin)) continue;
+        if (gP.locked || !pinFromFile(f, pin)) continue;
         pinnedAny = true;
         ItemPtr have;
         for (auto& x : D.items) if (x->kind == K_APP && x->pin.key() == pin.key()) have = x;
@@ -562,41 +730,56 @@ static void dropped(HDROP h) {
 }
 
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
-    POINT c{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+    // Where the pointer was when this happened. By now it may be elsewhere, and the window itself moves while dragging.
+    DWORD mp = GetMessagePos();
+    POINT p{GET_X_LPARAM(mp), GET_Y_LPARAM(mp)};
     switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_SETCURSOR: {
+        ItemPtr i = D.press ? D.press : itemAt(along(p));
+        Grab g = D.grab ? D.grab : !i || i->line() ? grabFor(i) : G_NONE;
+        if (g == G_ITEM && !i->line()) g = G_NONE;
+        SetCursor(LoadCursorW(nullptr, g == G_MOVE ? IDC_SIZEALL : g != G_NONE ? vertical() ? IDC_SIZEWE : IDC_SIZENS : IDC_ARROW));
+        return TRUE;
+    }
     case WM_MOUSEMOVE:
-        if (D.press && !D.drag && D.press->kind == K_APP && (w & MK_LBUTTON) &&
-            std::abs(c.x - D.pressAt.x) + std::abs(c.y - D.pressAt.y) > 9 * D.s) {
-            D.drag = D.press;
-            D.hot = nullptr;
+        if (D.grab && !D.moved && (w & MK_LBUTTON)) {
+            int dx = std::abs(p.x - D.pressAt.x), dy = std::abs(p.y - D.pressAt.y);
+            if (dx + dy > (D.grab == G_RESIZE ? 2 : 9) * D.s) {
+                D.moved = true;
+                // A separator can be dragged along the dock to move it, or across it to resize the dock.
+                if (D.press && D.press->kind == K_SEP && D.grab == G_ITEM && (vertical() ? dx > dy : dy > dx)) D.grab = G_RESIZE;
+                if (D.grab == G_ITEM) D.drag = D.press;
+                else { D.sizeAt = gP.size; D.live = true; }
+                D.hot = nullptr;
+            }
         }
-        if (D.drag) dragMove(c);
+        if (D.drag) dragMove(p);
+        else if (D.moved && D.grab == G_RESIZE) resizeTo(p);
+        else if (D.moved && D.grab == G_MOVE) moveTo(p);
         wake();
         return 0;
     case WM_LBUTTONDOWN:
         closeMenu();
-        D.press = itemAt((float)c.x);
-        D.pressAt = c;
+        D.press = itemAt(along(p));
+        D.grab = grabFor(D.press);
+        D.moved = false;
+        D.pressAt = p;
         SetCapture(h);
         return 0;
     case WM_LBUTTONUP: {
-        ItemPtr p = D.press;
-        D.press = nullptr;
-        bool dragged = D.drag != nullptr;
-        if (dragged) dragEnd(false);
+        ItemPtr i = D.press;
+        bool moved = D.moved || std::abs(p.x - D.pressAt.x) + std::abs(p.y - D.pressAt.y) > 9 * D.s; // a locked dock does not drag
+        endGrab(false);
         ReleaseCapture();
-        if (!dragged && p && p == itemAt((float)c.x)) clicked(p, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
+        if (!moved && i && i == itemAt(along(p))) clicked(i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
         return 0;
     }
-    case WM_CAPTURECHANGED:
-        D.press = nullptr;
-        if (D.drag) dragEnd(true);
-        return 0;
+    case WM_CAPTURECHANGED: endGrab(true); return 0;
     case WM_MBUTTONUP:
-        if (ItemPtr i = itemAt((float)c.x)) clicked(i, true);
+        if (ItemPtr i = itemAt(along(p))) clicked(i, true);
         return 0;
-    case WM_RBUTTONUP: contextMenu(itemAt((float)c.x)); return 0;
+    case WM_RBUTTONUP: contextMenu(itemAt(along(p))); return 0;
     case WM_DROPFILES: dropped((HDROP)w); return 0;
     }
     return DefWindowProcW(h, m, w, l);
@@ -607,16 +790,20 @@ void dockCreate() {
     DragAcceptFiles(D.hwnd, TRUE);
     D.items.clear();
     for (auto& p : loadPins()) {
-        auto i = std::make_shared<Item>();
+        ItemPtr i = p.aumid == L"@separator" ? newSeparator(p) : std::make_shared<Item>();
         i->pin = p;
         i->pinned = true;
         D.items.push_back(i);
     }
-    for (Kind k : {K_SEP, K_TRASH}) {
+    for (Kind k : {K_DIVIDER, K_TRASH}) {
         auto i = std::make_shared<Item>();
         i->kind = k;
         D.items.push_back(i);
     }
+    D.barEdge = -1;
+    D.edge = gP.edge;
+    D.live = D.preview = D.moved = false;
+    D.grab = G_NONE;
     D.hidden = false;
     D.hide = D.mag = 0;
     D.leftAt = nowSec();

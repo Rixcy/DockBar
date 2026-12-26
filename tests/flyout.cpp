@@ -6,6 +6,7 @@ HINSTANCE gInst;
 HWND gCtl;
 std::atomic<bool> gOn{true};
 bool taskbarPeeking() { return false; }
+int barHeight(HMONITOR) { return 28; }
 
 static int failures = 0;
 static const WORD KEY[P_COUNT] = {'A', 'N'};

@@ -21,8 +21,11 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 
 ## Using it
 - **Dock**: click to open, switch, or minimise. Drag to reorder. Drag up and out to remove. Right-click for windows,
-  Keep in Dock and Quit. Drop a program or shortcut on it to pin it. Right-click the thin divider for icon size,
-  magnification and auto-hide.
+  Keep in Dock, Change Icon, Add Separator and Quit. Drop a program or shortcut on it to pin it. Drag the thin divider to
+  resize the dock, or the empty glass at either end to move it to another edge or screen. Right-click the divider to
+  lock the dock or change its position, magnification and auto-hide.
+- **Settings**: right-click the dock and choose **DockBar Settings**, or open DockBar again. Change the dock, themes and
+  transparency, what the menu bar shows, and any app's icon.
 - **Cursor**: right-click the thin dock divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**.
   This changes the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
   Choose **Windows Cursor** (the default) to switch back. Turning DockBar off restores your Windows scheme
@@ -38,7 +41,7 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
   Icons you already keep on the Windows taskbar start out pinned.
 - **An icon is missing?** Restart its app. A few apps, mostly ones run as administrator, only announce their icon when
   they start. Apple menu > Show Windows Taskbar for 10 Seconds always shows them all.
-- With several monitors, each has a menu bar; the dock is on the main one.
+- With several monitors, each has a menu bar and the dock is on the main one. You can change both in Settings.
 
 ## Mac keyboard shortcuts (optional, off by default)
 Apple menu > **Mac Keyboard Shortcuts** makes Alt work like the Command key while DockBar is on:
