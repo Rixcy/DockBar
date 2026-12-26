@@ -99,7 +99,11 @@ These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt
 Alt+Tab and every other Alt shortcut stay as they are. The shortcuts don't reach programs that run as administrator. If
 you share a keyboard through Deskflow, they pause while another computer has it.
 
-## Mac cursor
+## Custom cursors
+
+Right-click the dock's divider and select **Choose Cursor…**. Open a Windows cursor (`.cur`) or animated cursor
+(`.ani`) to use it immediately. DockBar keeps a local copy. Choose **Custom Cursor** to use it again after switching
+styles, or **Choose Cursor…** to replace it.
 
 Right-click the dock's divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**. This changes
 the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
