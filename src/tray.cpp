@@ -70,6 +70,15 @@ struct Choice {
     bool operator==(const Choice& o) const { return guid == o.guid && uid == o.uid && exe == o.exe; }
 };
 static vector<Choice> sKept;
+static HKEY sPinKey = nullptr;
+static HANDLE sPinChange = nullptr;
+
+static void closePinWatch() {
+    if (sPinKey) RegCloseKey(sPinKey);
+    if (sPinChange) CloseHandle(sPinChange);
+    sPinKey = nullptr;
+    sPinChange = nullptr;
+}
 
 static wstring plainPath(const wstring& p) { // Windows writes C:\Program Files as {its folder id}
     size_t end = p.find(L'}');
@@ -79,8 +88,15 @@ static wstring plainPath(const wstring& p) { // Windows writes C:\Program Files 
 }
 static vector<Choice> readKept() {
     vector<Choice> v;
+    closePinWatch();
     HKEY root;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Control Panel\\NotifyIconSettings", 0, KEY_READ, &root)) return v;
+    // Arm before reading so a change during enumeration also triggers a refresh.
+    // A missing key or an unavailable watch falls back to the normal one-second poll.
+    sPinChange = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (sPinChange && !RegNotifyChangeKeyValue(root, TRUE, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, sPinChange, TRUE))
+        sPinKey = root;
+    else closePinWatch();
     WCHAR name[64];
     for (DWORD i = 0, n = 64; !RegEnumKeyExW(root, i, name, &n, nullptr, nullptr, nullptr, nullptr); i++, n = 64) {
         DWORD on = 0, size = sizeof on;
@@ -95,7 +111,7 @@ static vector<Choice> readKept() {
         if (!RegGetValueW(root, name, L"ExecutablePath", RRF_RT_REG_SZ, nullptr, s, &size)) c.exe = plainPath(s);
         v.push_back(c);
     }
-    RegCloseKey(root);
+    if (!sPinKey) RegCloseKey(root);
     return v;
 }
 static bool kept(const TrayIcon& t) {
@@ -176,9 +192,11 @@ wstring TrayIcon::label() const {
     if (s.empty()) return app;
     return s.size() > 48 ? s.substr(0, 47) + L"\u2026" : s;
 }
+static bool visible(const TrayIcon& t) { return !t.hidden && t.image.bmp; }
+bool hasTrayIcons() { return std::any_of(sIcons.begin(), sIcons.end(), visible); }
 vector<TrayIcon> trayIcons(bool pinnedOnly) {
     vector<TrayIcon> v;
-    for (auto& t : sIcons) if (!t.hidden && t.image.bmp && (t.pinned || !pinnedOnly)) v.push_back(t);
+    for (auto& t : sIcons) if (visible(t) && (t.pinned || !pinnedOnly)) v.push_back(t);
     // By program, so an icon keeps its place when its text changes.
     std::sort(v.begin(), v.end(), [](const TrayIcon& a, const TrayIcon& b) {
         int c = lstrcmpiW(a.app.c_str(), b.app.c_str());
@@ -270,10 +288,10 @@ void trayStart() {
     wc.hInstance = gInst;
     wc.lpszClassName = L"Shell_TrayWnd";
     RegisterClassW(&wc); // fails harmlessly when already registered
-    sKept = readKept();
     sTray = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, wc.lpszClassName, L"", WS_POPUP, 0, 0, 0, 0,
                             nullptr, nullptr, gInst, nullptr);
     if (!sTray) return;
+    sKept = readKept();
     ChangeWindowMessageFilterEx(sTray, WM_COPYDATA, MSGFLT_ALLOW, nullptr); // Store apps run with fewer rights
     trayPoll();
     // As after an Explorer restart, ask for tray icons first and then for each taskbar button's overlay.
@@ -295,6 +313,7 @@ void trayStop() {
     RemovePropW(h, TASKBAND);
     DestroyWindow(h);
     KillTimer(gCtl, T_TRAY);
+    closePinWatch();
     sIcons.clear();
 }
 void trayPoll() {
@@ -309,6 +328,7 @@ void trayPoll() {
 void trayTidy() {
     if (!sTray) return;
     for (size_t i = sIcons.size(); i--;) if (!IsWindow(sIcons[i].hwnd)) drop(&sIcons[i]); // the program ended without tidying up
+    if (sPinChange && WaitForSingleObject(sPinChange, 0) == WAIT_TIMEOUT) return;
     vector<Choice> k = readKept();
     if (k == sKept) return;
     sKept = k;

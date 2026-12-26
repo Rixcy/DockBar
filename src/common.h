@@ -237,6 +237,7 @@ void trayStart();
 void trayStop();
 void trayPoll();                             // stay in front of Explorer's taskbar window
 void trayTidy();                             // drop icons of ended programs, reread the user's choices
+bool hasTrayIcons();
 vector<TrayIcon> trayIcons(bool pinnedOnly = false);
 void trayClick(const TrayIcon& t, bool right);
 void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script
@@ -263,10 +264,10 @@ void dockInvalidate();
 void barsCreate();
 void barsDestroy();
 void barsForeground(HWND h);
-void barsStatus();                           // poll the clock, battery, sound and network
+void barsStatus(bool itemsChanged = false);  // poll the visible status items, redraw if their selection changed
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
-void barsRestyle();                          // theme, transparency or items changed
+void barsRestyle();                          // theme or transparency changed
 int barHeight(HMONITOR m);                   // 0 when that monitor has no menu bar
 void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen

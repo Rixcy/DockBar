@@ -26,6 +26,7 @@ struct Bar {
     RECT mr{};
     float s = 1;
     int h = 28;
+    float mid = 0;
     Surface surf;
     Backdrop backdrop;
     std::unique_ptr<G::Bitmap> glass;
@@ -37,7 +38,6 @@ struct Bar {
 static vector<std::unique_ptr<Bar>> bars;
 static HWND sTarget = nullptr;      // the app whose name is shown
 static wstring sApp = L"Desktop";
-static bool sTerminal = false;
 
 // ---------- Drawing ----------
 static void logo(G::Graphics& g, float cx, float cy, float h, G::Color c) {
@@ -158,7 +158,7 @@ static void render(Bar& b) {
     g->DrawImage(b.glass.get(), G::Rect(0, 0, (int)W, b.h), 0, 0, (int)W, b.h, G::UnitPixel);
     G::Color c = b.lightText ? G::Color(255, 255, 255, 255) : G::Color(255, 18, 18, 20);
 
-    float mid = capMiddle(F_TEXT, px, b.h); // icons line up with the words, not the bar's edges
+    if (!b.mid) b.mid = capMiddle(F_TEXT, px, b.h); // bar size and DPI are fixed until the next rebuild
 
     b.icons = trayIcons(true);
     b.at.assign(B_COUNT + b.icons.size(), G::RectF());
@@ -175,7 +175,7 @@ static void render(Bar& b) {
     if (S.sound && show & BAR_SOUND) put(B_SOUND, 38 * s);
     if (S.battery && show & BAR_BATTERY) put(B_BATTERY, (!(show & BAR_PERCENT) ? 38 : S.percent == 100 ? 74 : 66) * s);
     for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
-    if (!trayIcons().empty()) put(B_TRAY, 28 * s);
+    if (hasTrayIcons()) put(B_TRAY, 28 * s);
     for (int i = B_LOGO; i <= (show & BAR_MENUS ? B_HELP : B_APP); i++) {
         float w = i == B_LOGO ? 34 * s : textWidth(label[i], i == B_APP ? F_BOLD : F_TEXT, px) + 20 * s;
         if (x + w > rx) break;
@@ -192,11 +192,11 @@ static void render(Bar& b) {
             G::SolidBrush br(b.lightText ? G::Color(i == b.open ? 72 : 36, 255, 255, 255) : G::Color(i == b.open ? 40 : 20, 0, 0, 0));
             g->FillPath(&br, &p);
         }
-        if (i == B_LOGO) logo(*g, r.X + r.Width / 2, mid, 14.5f * s, c);
+        if (i == B_LOGO) logo(*g, r.X + r.Width / 2, b.mid, 14.5f * s, c);
         else if (i <= B_HELP) drawText(*g, label[i], i == B_APP ? F_BOLD : F_TEXT, px, c, r, G::StringAlignmentCenter);
         else if (i == B_CLOCK) drawText(*g, S.clock, F_TEXT, px, c, r, G::StringAlignmentCenter);
-        else if (i >= B_COUNT) drawSmallIcon(*g, b.icons[i - B_COUNT].image, G::RectF(r.X + (r.Width - 16 * s) / 2, mid - 8 * s, 16 * s, 16 * s), c);
-        else icon(*g, i, r, mid, s, c);
+        else if (i >= B_COUNT) drawSmallIcon(*g, b.icons[i - B_COUNT].image, G::RectF(r.X + (r.Width - 16 * s) / 2, b.mid - 8 * s, 16 * s, 16 * s), c);
+        else icon(*g, i, r, b.mid, s, c);
     }
     g.reset();
     b.surf.present(b.hwnd, b.mr.left, b.mr.top);
@@ -236,8 +236,10 @@ static void power(UINT flags, const wchar_t* ask) {
 }
 static vector<MenuItem> menuFor(int id) {
     vector<MenuItem> v;
-    bool has = sTarget && IsWindow(sTarget), doc = has && !sTerminal;
     HWND t = sTarget;
+    bool has = t && IsWindow(t);
+    bool terminal = has && (id == B_FILE || id == B_EDIT) && isTerminal(t);
+    bool doc = has && !terminal;
     const WORD C = VK_CONTROL, A = VK_MENU, SH = VK_SHIFT;
     switch (id) {
     case B_LOGO:
@@ -283,7 +285,7 @@ static vector<MenuItem> menuFor(int id) {
         v.push_back(menuSep());
         v.push_back(key(L"Cut", L"Ctrl+X", {C, 'X'}, doc));
         // In a terminal, plain Ctrl+C would stop the running command.
-        if (sTerminal) {
+        if (terminal) {
             v.push_back(key(L"Copy", L"Ctrl+Shift+C", {C, SH, 'C'}));
             v.push_back(key(L"Paste", L"Ctrl+Shift+V", {C, SH, 'V'}));
         } else {
@@ -457,6 +459,7 @@ void barsRestyle() {
 }
 
 void barsCreate() {
+    barsStatus();
     EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR m, HDC, LPRECT, LPARAM) -> BOOL {
         if (!wanted(m)) return TRUE;
         std::unique_ptr<Bar> b(new Bar);
@@ -498,17 +501,16 @@ void barsCheckWorkArea() {
     }
 }
 void barsForeground(HWND h) {
+    if (!gP.bar) return;
     HWND r = h ? GetAncestor(h, GA_ROOTOWNER) : nullptr;
     if (!r) r = h;
-    if (h && isDesktopWindow(r)) { sTarget = nullptr; sApp = L"Desktop"; sTerminal = false; }
-    else if (r && isAppWindow(r)) {
-        sTarget = r;
-        sApp = appName(identOf(r));
-        sTerminal = isTerminal(r);
-    } else if (sTarget && (!IsWindow(sTarget) || !IsWindowVisible(sTarget) || IsIconic(sTarget))) { sTarget = nullptr; sApp = L"Desktop"; sTerminal = false; }
+    if (h && isDesktopWindow(r)) sTarget = nullptr;
+    else if (r && isAppWindow(r)) sTarget = r;
+    else if (sTarget && (!IsWindow(sTarget) || !IsWindowVisible(sTarget) || IsIconic(sTarget))) sTarget = nullptr;
     else return; // Start, Search and similar panels keep the current app's name
-    static wstring shown;
-    if (shown != sApp) { shown = sApp; }
+    wstring name = sTarget ? appName(identOf(sTarget)) : L"Desktop";
+    if (name == sApp) return;
+    sApp = std::move(name);
     renderAll();
 }
 
@@ -525,7 +527,7 @@ void barsTray() {
     static bool arrow = false;
     vector<std::shared_ptr<G::Bitmap>> now;
     for (auto& t : trayIcons(true)) now.push_back(t.image.bmp);
-    bool more = !trayIcons().empty();
+    bool more = hasTrayIcons();
     if (now == shown && more == arrow) return;
     shown = now;
     arrow = more;
@@ -576,24 +578,25 @@ static wstring clockText() {
     if (fmt && !GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &t, L"tt", order, 4)) wcscat(c, t.wHour < 12 ? L"AM" : L"PM"); // some regions have no AM/PM
     return gP.barItems & BAR_DATE ? wstring(d) + L"  " + c : c;
 }
-void barsStatus() {
+void barsStatus(bool itemsChanged) {
+    if (!gP.bar) return;
     Status n = S;
     n.clock = clockText();
     SYSTEM_POWER_STATUS p{};
-    if (GetSystemPowerStatus(&p)) {
+    if ((gP.barItems & BAR_BATTERY) && GetSystemPowerStatus(&p)) {
         n.battery = !(p.BatteryFlag & 128) && p.BatteryFlag != 255 && p.BatteryLifePercent <= 100;
         n.charging = p.ACLineStatus == 1;
         n.percent = n.battery ? p.BatteryLifePercent : 0;
     }
-    n.sound = withVolume([&](IAudioEndpointVolume* v) {
+    n.sound = (gP.barItems & BAR_SOUND) && withVolume([&](IAudioEndpointVolume* v) {
         BOOL m = FALSE;
         v->GetMasterVolumeLevelScalar(&n.volume);
         v->GetMute(&m);
         n.muted = m;
     });
     static double netAt = -100;
-    if (nowSec() - netAt > 5) { n.net = network(); netAt = nowSec(); }
-    if (n == S) return;
+    if ((gP.barItems & BAR_NET) && nowSec() - netAt > 5) { n.net = network(); netAt = nowSec(); }
+    if (!itemsChanged && n == S) return;
     S = n;
     renderAll();
 }

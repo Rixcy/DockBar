@@ -10,6 +10,7 @@ bool gHotkey = false;
 static UINT sTaskbarCreated;
 static bool sAwake = false, sQuit = false;
 static HWINEVENTHOOK sHooks[4];
+static HWND sForeground = nullptr;
 static wstring sWallSig;
 
 static const int HOTKEY = 1;
@@ -145,6 +146,10 @@ static void trayIcon(bool show) {
     lstrcpynW(n.szTip, L"DockBar is off. Click to turn it on.", 128);
     Shell_NotifyIconW(NIM_ADD, &n);
 }
+static void foreground(HWND h) {
+    sForeground = h;
+    barsForeground(h);
+}
 static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {
     if (obj != OBJID_WINDOW || child != CHILDID_SELF || !h) return;
     if (ev == EVENT_OBJECT_SHOW) {
@@ -152,7 +157,7 @@ static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG 
         if (c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd") { taskbarEnforce(); return; }
     }
     if (ev != EVENT_OBJECT_DESTROY && GetAncestor(h, GA_ROOT) != h) return;
-    if (ev == EVENT_SYSTEM_FOREGROUND) barsForeground(h);
+    if (ev == EVENT_SYSTEM_FOREGROUND) foreground(h);
     if (ev == EVENT_SYSTEM_FOREGROUND || ev == EVENT_OBJECT_SHOW || ev == EVENT_OBJECT_UNCLOAKED) flyoutSeen(h);
     SetTimer(gCtl, T_REFRESH, 90, nullptr);
 }
@@ -160,9 +165,9 @@ void rebuild() {
     if (!gOn) return;
     sWallSig = wallpaperSignature();
     barsDestroy();
+    barsForeground(GetForegroundWindow());
     barsCreate();
     dockLayout();
-    barsForeground(GetForegroundWindow());
 }
 static void checkTrash() {
     static bool busy = false;
@@ -214,12 +219,11 @@ void turnOn() {
     watchdogStart();      // first, so nothing is hidden without a safety net
     taskbarHide();
     cursorStart();
-    barsStatus();
+    foreground(GetForegroundWindow());
     barsCreate();
     dockCreate();
     trayStart();
     sWallSig = wallpaperSignature();
-    barsForeground(GetForegroundWindow());
     const DWORD ev[4][2] = {{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
                             {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
     for (int i = 0; i < 4; i++) sHooks[i] = SetWinEventHook(ev[i][0], ev[i][1], nullptr, onWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
@@ -269,7 +273,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_REFRESH:
             KillTimer(h, T_REFRESH);
             dockRefreshApps();
-            barsForeground(GetForegroundWindow());
+            foreground(GetForegroundWindow());
             break;
         case T_SLOW: {
             static int n = 0;
@@ -281,9 +285,8 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             break;
         }
         case T_FAST: {
-            static HWND last = nullptr;
             HWND f = GetForegroundWindow();
-            if (f != last) { last = f; barsForeground(f); dockRefreshApps(); } // in case Windows sent no event
+            if (f != sForeground) { foreground(f); dockRefreshApps(); } // in case Windows sent no event
             dockPoll();
             taskbarEnforce();
             trayPoll();

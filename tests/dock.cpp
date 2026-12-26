@@ -3,16 +3,19 @@
 #include <cstdio>
 
 static DWORD pointerPos;
+static BOOL sampleCursor(POINT* p) { *p = {GET_X_LPARAM(pointerPos), GET_Y_LPARAM(pointerPos)}; return TRUE; }
 static vector<HWND> windows;
 static vector<HWND> sampleWindows() { return windows; }
 static Ident sampleId(HWND h) { return {L"", h == (HWND)1 ? L"Orc.exe" : h == (HWND)2 ? L"Mail.exe" : L"Notes.exe"}; }
 #define GetMessagePos() pointerPos
+#define GetCursorPos sampleCursor
 #define appWindows sampleWindows
 #define identOf sampleId
 #include "../src/dock.cpp"
 #undef identOf
 #undef appWindows
 #undef GetMessagePos
+#undef GetCursorPos
 #include "../src/icons.cpp"
 
 static int failures;
@@ -54,6 +57,29 @@ static void drag(char from, char to, int offset = 0) {
     mouse(WM_LBUTTONDOWN, from);
     mouse(WM_MOUSEMOVE, to, offset);
     SendMessageW(D.hwnd, WM_LBUTTONUP, 0, 0);
+}
+static bool settleMotion() {
+    for (int n = 0; n < 60; n++) if (!dockTick(.016)) return true;
+    return false;
+}
+static void checkHover() {
+    DWORD outside = MAKELONG(D.mr.left, D.mr.top);
+    pointerPos = outside;
+    D.leftAt = nowSec();
+    dockTick(.016);
+    dockRefreshApps();
+    check(!D.dirty, "unchanged windows leave the rendered dock intact");
+
+    mouse(WM_MOUSEMOVE, 'M');
+    check(settleMotion() && D.hot == item('M') && D.mag == 1 && D.hide == 0, "hover keeps its magnified icon without more frames");
+    pointerPos = outside;
+    SendMessageW(D.hwnd, WM_MOUSELEAVE, 0, 0);
+    check(dockTick(.016) && !D.hover, "leaving the dock restarts animation");
+    D.leftAt = nowSec() - 1;
+    check(settleMotion() && D.hide == 1 && !D.hot, "the dock finishes hiding");
+    D.atEdge = true;
+    mouse(WM_MOUSEMOVE, 'M');
+    check(settleMotion() && D.hide == 0 && D.mag == 1, "revealing the dock restores hover");
 }
 static void capture(const wchar_t* path) {
     settle();
@@ -101,6 +127,7 @@ int wmain(int argc, wchar_t** argv) {
     drag('/', 'O', -(int)(D.cell * .4f));
     expect("LMN/O|#", "move the separator just left of Orc");
     if (argc > 1) capture(argv[1]);
+    checkHover();
     dockDestroy();
     std::reverse(windows.begin(), windows.end());
     dockCreate();
@@ -124,6 +151,9 @@ int wmain(int argc, wchar_t** argv) {
     mouse(WM_LBUTTONDOWN, 'M');
     mouse(WM_MOUSEMOVE, '#');
     expect("LN/OM|#", "preview the new position");
+    check(settleMotion() && D.drag == item('M'), "a stationary drag stops requesting frames");
+    mouse(WM_MOUSEMOVE, 'L', -10);
+    check(dockTick(.016) && D.items.front() == item('M'), "a new drag position restarts animation");
     ReleaseCapture();
     expect("LMN/O|#", "losing capture cancels the move");
     check(saved == regGetStr(L"Pins"), "a cancelled drag leaves saved settings alone");
