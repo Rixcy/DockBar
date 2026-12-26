@@ -205,6 +205,12 @@ bool menuOpen();
 bool menuKeyDown(WPARAM key);
 void menuPoll();                             // closes the menu on outside click or Esc
 
+// ---------- previews.cpp ----------
+HWND previewWindow();                        // the non-activating window above a grouped dock icon
+void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT monitor, float scale, const Backdrop& backdrop);
+void updatePreviews(const vector<HWND>& windows);
+void closePreviews();
+
 // ---------- cursor.cpp ----------
 const wchar_t* cursorName();
 vector<MenuItem> cursorOptions();
