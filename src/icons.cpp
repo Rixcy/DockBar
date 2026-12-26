@@ -48,25 +48,24 @@ static float unit(float x) { return std::clamp(x, 0.f, 1.f); }
 
 // Average premultiplied samples before the hover renderer interpolates between them.
 // GDI+ can otherwise drop entire rows of fine details when halving a bitmap.
-static IconPtr finish(vector<DWORD> master, int first = 0) {
-    auto icon = std::make_shared<IconSet>();
-    icon->mip[first] = std::move(master);
-    for (int i = first + 1; i < IconSet::levels; i++) {
-        int n = N >> i;
-        const auto& src = icon->mip[i - 1];
-        auto& level = icon->mip[i];
-        level.resize(n * n);
-        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) {
-            const DWORD* p = &src[y * 4 * n + x * 2];
-            DWORD result = 0;
-            for (int c = 0; c < 32; c += 8) {
-                auto channel = [=](int j) { return p[j] >> c & 255; };
-                DWORD sum = channel(0) + channel(1) + channel(2 * n) + channel(2 * n + 1);
-                result |= (sum + 2) / 4 << c;
-            }
-            level[y * n + x] = result;
+static vector<DWORD> halve(const vector<DWORD>& src, int w, int h) {
+    int hw = w / 2, hh = h / 2;
+    vector<DWORD> out((size_t)hw * hh);
+    for (int y = 0; y < hh; y++) for (int x = 0; x < hw; x++) {
+        const DWORD* p = &src[(size_t)y * 2 * w + x * 2];
+        DWORD& result = out[(size_t)y * hw + x];
+        for (int c = 0; c < 32; c += 8) {
+            auto channel = [=](int j) { return p[j] >> c & 255; };
+            DWORD sum = channel(0) + channel(1) + channel(w) + channel(w + 1);
+            result |= (sum + 2) / 4 << c;
         }
     }
+    return out;
+}
+static IconPtr finish(vector<DWORD> master) {
+    auto icon = std::make_shared<IconSet>();
+    icon->mip[0] = std::move(master);
+    for (int i = 1; i < IconSet::levels; i++) icon->mip[i] = halve(icon->mip[i - 1], N >> (i - 1), N >> (i - 1));
     return icon;
 }
 
@@ -517,27 +516,62 @@ SmallIcon smallIcon(HICON hi, bool tintMono) {
     return s;
 }
 // The circle sits towards the upper right, leaving room for its shadow over the app.
-static constexpr int badgeLevel = 1, badgeSide = N >> badgeLevel;
-static constexpr int badgeX = 69, badgeY = 59, badgeRadius = 51;
+static constexpr int badgeX = 138, badgeY = 118, badgeRadius = 102;
 static constexpr DWORD badgeRed = 0xfff64137;
 static vector<DWORD> redDisc(int radius) {
-    vector<DWORD> face(badgeSide * badgeSide);
-    for (int y = 0; y < badgeSide; y++) for (int x = 0; x < badgeSide; x++) {
-        float dx = x + .5f - badgeX, dy = y + .5f - badgeY - 3;
-        if (dx * dx + dy * dy < radius * radius) face[y * badgeSide + x] = 0x58000000;
+    vector<DWORD> face(N * N);
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+        float dx = x + .5f - badgeX, dy = y + .5f - badgeY - 6;
+        if (dx * dx + dy * dy < radius * radius) face[y * N + x] = 0x58000000;
     }
-    boxBlur(face, badgeSide, badgeSide, 4);
-    for (int y = 0; y < badgeSide; y++) for (int x = 0; x < badgeSide; x++) {
+    boxBlur(face, N, N, 8);
+    for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
         float dx = x + .5f - badgeX, dy = y + .5f - badgeY;
         float cover = unit(radius + .5f - std::sqrt(dx * dx + dy * dy));
-        DWORD& p = face[y * badgeSide + x];
+        DWORD& p = face[y * N + x];
         p = litPixel(badgeRed, 0, cover, p);
     }
     return face;
 }
 static IconPtr unreadDot() {
-    static IconPtr dot = finish(redDisc(30), badgeLevel);
+    static IconPtr dot = finish(redDisc(60));
     return dot;
+}
+
+// Redraw a tiny antialiased mark at full size. Its soft pixels record how much of each one the shape covered, so the
+// outline runs where a smooth surface through them crosses half cover. Stretching the pixels themselves only blurs them.
+static vector<float> traceMark(const vector<DWORD>& mask, int w, int h, float cx, float cy, float scale, int side) {
+    auto at = [&](int x, int y) { return x >= 0 && y >= 0 && x < w && y < h ? (mask[y * w + x] >> 24) / 255.f : 0.f; };
+    // A thin stroke between two pixels covers neither fully. Lower its outline so it doesn't break up.
+    vector<DWORD> level((size_t)w * h);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        float peak = 0;
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) peak = max(peak, at(x + i, y + j));
+        level[y * w + x] = (DWORD)(peak * 255 + .5f) << 24;
+    }
+    auto cubic = [](float t, float* k) { // Mitchell-Netravali: smooth curves without ripples beside them
+        for (int i = 0; i < 4; i++) {
+            float d = std::fabs(t + 1 - i);
+            k[i] = d < 1 ? (7 * d * d * d - 12 * d * d + 16 / 3.f) / 6 : (-7 / 3.f * d * d * d + 12 * d * d - 20 * d + 32 / 3.f) / 6;
+        }
+    };
+    int stride = side + 2; // one more on each side, for the slope
+    vector<float> field((size_t)stride * stride), cover((size_t)side * side);
+    for (int y = 0; y < stride; y++) for (int x = 0; x < stride; x++) {
+        float sx = cx + (x - .5f - side / 2.f) / scale, sy = cy + (y - .5f - side / 2.f) / scale;
+        int ix = (int)std::floor(sx), iy = (int)std::floor(sy);
+        float kx[4], ky[4], ink = 0;
+        cubic(sx - ix, kx);
+        cubic(sy - iy, ky);
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) ink += kx[i] * ky[j] * at(ix + i - 1, iy + j - 1);
+        field[y * stride + x] = ink - (.2f + .3f * sampleInk(level, w, h, sx, sy));
+    }
+    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+        const float* f = &field[(y + 1) * stride + x + 1];
+        float slope = std::hypot(f[1] - f[-1], f[stride] - f[-stride]) / 2;
+        cover[y * side + x] = unit(*f / max(slope, 1e-4f) + .5f); // the distance to the outline, so every edge is one pixel wide
+    }
+    return cover;
 }
 
 // Windows gives us pixels, not an unread count. Rebuild only round red badges
@@ -571,18 +605,24 @@ IconPtr dockBadge(const SmallIcon& image) {
     if (peak < 16) return unreadDot();
     Box mark;
     if (peak < 160 || !bounds(v, w, h, 64, mark) || mark.h() < 2) return nullptr;
-    // Cache the face and sharpen the original mark once when the overlay arrives.
+    // Some apps send a small badge already stretched. Average out its steps before tracing the outline.
+    while (mark.h() > 48) {
+        v = halve(v, w, h);
+        w /= 2;
+        h /= 2;
+        if (!bounds(v, w, h, 64, mark)) return nullptr;
+    }
+    // Cache the face and trace the original mark once when the overlay arrives.
     static const auto discPixels = redDisc(badgeRadius);
     auto out = discPixels;
-    float scale = 2 * badgeRadius * min(.42f / mark.h(), .7f / mark.w());
-    float cx = (mark.x0 + mark.x1) / 2.f, cy = (mark.y0 + mark.y1) / 2.f;
-    for (int y = -badgeRadius; y < badgeRadius; y++) for (int x = -badgeRadius; x < badgeRadius; x++) {
-        float ink = sampleInk(v, w, h, cx + (x + .5f) / scale, cy + (y + .5f) / scale);
-        if (ink < .08f) continue;
-        DWORD& p = out[(badgeY + y) * badgeSide + badgeX + x];
-        p = litPixel(p, max(ink * .35f, unit((ink - .5f) * 2.4f + .5f)), 1, 0);
+    constexpr int side = 2 * badgeRadius;
+    float scale = side * min(.42f / mark.h(), .7f / mark.w());
+    auto ink = traceMark(v, w, h, (mark.x0 + mark.x1) / 2.f, (mark.y0 + mark.y1) / 2.f, scale, side);
+    for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+        DWORD& p = out[(badgeY - badgeRadius + y) * N + badgeX - badgeRadius + x];
+        if (float cover = ink[y * side + x]) p = litPixel(p, cover, 1, 0);
     }
-    return finish(std::move(out), badgeLevel);
+    return finish(std::move(out));
 }
 
 void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha) {
@@ -756,42 +796,87 @@ void pickFile(PickKind kind, const wstring& key) {
         if (!PostMessageW(gCtl, WM_FILE_PICKED, 0, (LPARAM)res)) delete res;
     }).detach();
 }
-// Bilinear scaling straight into the window's pixels. This runs for every icon on every hover
+// One axis of the hover scaler: the source pixels behind each output pixel, and their Catmull-Rom weights.
+// Bilinear weights blur an icon that is close to the size of its stored copy or larger, and skip pixels when it is much smaller.
+struct Taps {
+    static constexpr int most = 10; // four source pixels, or twice that when halving; smaller still, the ends are cut
+    struct Tap { int from; alignas(4) short w[most]; };
+    int count = 0;              // even, so weights are applied in pairs
+    vector<Tap> at;
+
+    void fit(int first, int last, float origin, float size, int n) {
+        float step = n / size, wide = max(1.f, step * .75f);
+        count = min(most, ((int)std::ceil(4 * wide) + 1) & ~1);
+        at.resize(max(0, last - first));
+        for (int i = first; i < last; i++) {
+            Tap& t = at[i - first];
+            float centre = (i + .5f - origin) * step - .5f, k[most], sum = 0;
+            t.from = (int)std::floor(centre) - count / 2 + 1;
+            for (int j = 0; j < count; j++) {
+                float d = std::fabs(t.from + j - centre) / wide;
+                sum += k[j] = d < 1 ? (1.5f * d - 2.5f) * d * d + 1 : d < 2 ? ((-.5f * d + 2.5f) * d - 4) * d + 2 : 0;
+            }
+            int left = 1 << 14;
+            for (int j = 0; j < count; j++) left -= t.w[j] = (short)std::lround(k[j] / sum * (1 << 14));
+            t.w[count / 2 - 1] += (short)left; // flat colours stay exactly as they are
+        }
+    }
+    static __m128i pair(const Tap& t, int j) { int v; memcpy(&v, t.w + j, 4); return _mm_set1_epi32(v); }
+};
+// Scale straight into the window's pixels, one axis at a time. This runs for every icon on every hover
 // frame, and is several times faster than GDI+ on a 4K screen.
 void drawIcon(Surface& s, const IconPtr& ic, float x, float y, float size, float alpha, bool pressed) {
     if (!ic || size < 1 || !s.bits) return;
     GdiFlush();
     int lvl = 0;
-    while (lvl + 1 < IconSet::levels && (ic->mip[lvl].empty() || size <= (N >> (lvl + 1)))) lvl++;
+    while (lvl + 1 < IconSet::levels && size <= (N >> (lvl + 1))) lvl++;
     int n = N >> lvl;
     const DWORD* src = ic->mip[lvl].data();
     int x0 = max(0, (int)std::floor(x)), x1 = min(s.w, (int)std::ceil(x + size));
     int y0 = max(0, (int)std::floor(y)), y1 = min(s.h, (int)std::ceil(y + size));
-    float step = n / size;
-    const __m128i zero = _mm_setzero_si128();
+    if (x0 >= x1 || y0 >= y1) return;
+    static Taps across, down;
+    across.fit(x0, x1, x, size, n);
+    down.fit(y0, y1, y, size, n);
+    static const DWORD empty[N] = {};
+    const int pad = Taps::most + 1; // reads beside the picture find transparent pixels
+    alignas(16) short line[(N + 2 * pad) * 4] = {};
+    const __m128i zero = _mm_setzero_si128(), half1 = _mm_set1_epi32(1 << 7), half2 = _mm_set1_epi32(1 << 19);
     short opacity = (short)(min(max(alpha, 0.f), 1.f) * 256);
     short rgb = pressed ? (short)(opacity * .72f) : opacity;
     const __m128i fade = _mm_set_epi16(0, 0, 0, 0, opacity, rgb, rgb, rgb);
-    int ustep = (int)(step * 65536), ustart = (int)(((x0 + .5f - x) * step - .5f) * 65536);
     for (int py = y0; py < y1; py++) {
-        float v = (py + .5f - y) * step - .5f;
-        if (v < 0 || v >= n - 1) continue; // the outermost ring of every icon is empty
-        int iy = (int)v, wy = (int)((v - iy) * 256);
-        const DWORD *r0 = src + (size_t)iy * n, *r1 = r0 + n;
+        const auto& v = down.at[py - y0];
+        auto row = [&](int j) { int r = v.from + j; return r < 0 || r >= n ? empty : src + (size_t)r * n; };
+        for (int i = 0; i < n; i += 4) {
+            __m128i sum[4] = {half1, half1, half1, half1};
+            for (int j = 0; j < down.count; j += 2) {
+                __m128i a = _mm_loadu_si128((const __m128i*)(row(j) + i)), b = _mm_loadu_si128((const __m128i*)(row(j + 1) + i));
+                __m128i lo = _mm_unpacklo_epi8(a, b), hi = _mm_unpackhi_epi8(a, b), w = Taps::pair(v, j);
+                sum[0] = _mm_add_epi32(sum[0], _mm_madd_epi16(_mm_unpacklo_epi8(lo, zero), w));
+                sum[1] = _mm_add_epi32(sum[1], _mm_madd_epi16(_mm_unpackhi_epi8(lo, zero), w));
+                sum[2] = _mm_add_epi32(sum[2], _mm_madd_epi16(_mm_unpacklo_epi8(hi, zero), w));
+                sum[3] = _mm_add_epi32(sum[3], _mm_madd_epi16(_mm_unpackhi_epi8(hi, zero), w));
+            }
+            for (int k = 0; k < 4; k += 2) // six extra bits, with room for the filter's overshoot
+                _mm_storeu_si128((__m128i*)(line + (pad + i + k) * 4),
+                                 _mm_packs_epi32(_mm_srai_epi32(sum[k], 8), _mm_srai_epi32(sum[k + 1], 8)));
+        }
         DWORD* out = (DWORD*)s.bits + (size_t)py * s.w;
-        const __m128i fy = _mm_set1_epi16((short)wy), gy = _mm_set1_epi16((short)(256 - wy));
-        for (int px = x0, u = ustart; px < x1; px++, u += ustep) {
-            int iu = u >> 16;
-            if (u < 0 || iu >= n - 1) continue;
-            if (!((r0[iu] | r0[iu + 1] | r1[iu] | r1[iu + 1]) >> 24)) continue;
-            int wx = (u >> 8) & 255;
-            __m128i t = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i*)(r0 + iu)), zero);
-            __m128i b = _mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i*)(r1 + iu)), zero);
-            __m128i m = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(t, gy), _mm_mullo_epi16(b, fy)), 8);
-            m = _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(m, _mm_set1_epi16((short)(256 - wx))),
-                                             _mm_mullo_epi16(_mm_srli_si128(m, 8), _mm_set1_epi16((short)wx))), 8);
+        for (int px = x0; px < x1; px++) {
+            const auto& u = across.at[px - x0];
+            const short* p = line + (pad + min(max(u.from, -pad), n)) * 4;
+            __m128i sum = half2;
+            for (int j = 0; j < across.count; j += 2) {
+                __m128i two = _mm_loadu_si128((const __m128i*)(p + j * 4));
+                sum = _mm_add_epi32(sum, _mm_madd_epi16(_mm_unpacklo_epi16(two, _mm_srli_si128(two, 8)), Taps::pair(u, j)));
+            }
+            __m128i m = _mm_max_epi16(_mm_packs_epi32(_mm_srai_epi32(sum, 20), zero), zero);
+            m = _mm_min_epi16(m, _mm_set1_epi16(255));
+            m = _mm_min_epi16(m, _mm_shufflelo_epi16(m, 0xFF)); // stay premultiplied where the filter overshoots
             m = _mm_srli_epi16(_mm_mullo_epi16(m, fade), 8);
             int a = _mm_extract_epi16(m, 3);
+            if (!a) continue;
             __m128i d = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)out[px]), zero);
             d = _mm_srli_epi16(_mm_mullo_epi16(d, _mm_set1_epi16((short)(256 - a - (a >> 7)))), 8);
             out[px] = (DWORD)_mm_cvtsi128_si32(_mm_packus_epi16(_mm_add_epi16(m, d), zero));
