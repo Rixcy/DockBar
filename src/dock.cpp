@@ -557,6 +557,7 @@ bool dockTick(double dt) {
             over = w == D.hwnd || D.drag || (was && mc <= gap() + glassH() && !w);
         }
     }
+    bool switchingGroup = false;
     if (HWND h = previewWindow()) {
         // Bridge the gap and the transparent padding at the top of the icon, even for a slow crossing.
         RECT r;
@@ -566,6 +567,8 @@ bool dockTick(double dt) {
         else if (D.edge == EDGE_LEFT) r.left -= bridge;
         else r.right += bridge;
         if ((over ? itemAt(mx) == D.hot : PtInRect(&r, p)) || GetCapture() == h) D.previewsUntil = now + .22;
+        // Time spent crossing another icon already counts towards its dwell.
+        switchingGroup = over && now >= D.previewsUntil;
         if (now >= D.previewsUntil || menuOpen() || D.preview || (GetAsyncKeyState(VK_ESCAPE) & 0x8001)) closePreviews();
         else over = true; // keep the dock up and its magnification anchored on the original icon
     }
@@ -637,7 +640,7 @@ bool dockTick(double dt) {
         // The previous frame can be an entire icon behind during a fast sweep.
         if (over && !D.drag && !sizing && !D.preview && !D.menuFor && !previewWindow()) {
             ItemPtr i = itemAt(D.mouse);
-            if (!was || i != D.hot) D.previewsAt = now + .30;
+            if (!was || i != D.hot) D.previewsAt = switchingGroup ? now : now + .15;
             D.hot = i;
         }
         render(now);
@@ -956,6 +959,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void dockCreate() {
     D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
+    BOOL keepVisible = TRUE;
+    DwmSetWindowAttribute(D.hwnd, DWMWA_EXCLUDED_FROM_PEEK, &keepVisible, sizeof keepVisible);
     DragAcceptFiles(D.hwnd, TRUE);
     D.items.clear();
     D.runningOrder.clear();

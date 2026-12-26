@@ -8,11 +8,17 @@ struct Card {
     DWORD pid;
     G::RectF box, close, image;
     HTHUMBNAIL thumb;
+
+    bool available() const {
+        DWORD owner = 0;
+        return GetWindowThreadProcessId(window, &owner) && owner == pid && IsWindowVisible(window);
+    }
 };
 enum { NONE = -1, BACK = -2, NEXT = -3 };
 struct Hit { int index = NONE; bool close = false; };
 struct {
     HWND hwnd = nullptr;
+    HWND peeking = nullptr;
     vector<HWND> windows;
     vector<Card> cards; // only the visible windows have thumbnail registrations
     IconPtr icon;
@@ -32,6 +38,22 @@ struct {
 
 int px(int n) { return (int)std::lround(n * P.s); }
 int lastStart() { return (int)(P.windows.size() - P.cards.size()); }
+
+// Windows 11's native taskbar Peek keeps the target in place, even when minimised.
+// DwmpActivateLivePreview is an optional, undocumented DWM export. Only a click may take focus.
+void peek(HWND target) {
+    if (target == P.peeking) return;
+    using Activate = HRESULT (WINAPI*)(BOOL, HWND, HWND, UINT, UINT_PTR);
+    static auto activate = (Activate)(void*)GetProcAddress(GetModuleHandleW(L"dwmapi.dll"), MAKEINTRESOURCEA(113));
+    if (!activate) return;
+    constexpr UINT windowPeek = 3;
+    if (target && activate(TRUE, target, P.hwnd, windowPeek, 0) == S_OK) {
+        P.peeking = target;
+        return;
+    }
+    if (P.peeking) activate(FALSE, nullptr, P.hwnd, windowPeek, 0);
+    P.peeking = nullptr;
+}
 
 // Measure before placing the panel, so a narrow window doesn't need a landscape-sized slot.
 Card thumbnail(HWND window, int w, int h) {
@@ -55,6 +77,7 @@ Card thumbnail(HWND window, int w, int h) {
 }
 
 void clearCards() {
+    peek(nullptr);
     P.hot = P.press = {};
     if (GetCapture() == P.hwnd) ReleaseCapture();
     for (auto& c : P.cards) if (c.thumb) DwmUnregisterThumbnail(c.thumb);
@@ -71,19 +94,26 @@ Hit hit(POINT p) {
     return {};
 }
 
+void hover(Hit at) {
+    if (at.index == P.hot.index && at.close == P.hot.close) return;
+    P.hot = at;
+    const Card* card = at.index >= 0 && !at.close ? &P.cards[at.index] : nullptr;
+    peek(card && card->thumb && card->available() ? card->window : nullptr);
+    InvalidateRect(P.hwnd, nullptr, FALSE);
+}
+
 void layout() {
     clearCards();
     RECT m = P.monitor;
     int pad = px(6), gap = px(4), inset = px(8), header = px(36);
     int screenW = m.right - m.left, screenH = m.bottom - m.top;
-    // A 16:9 window takes about a quarter of the screen height, including on a scaled display.
-    int target = std::clamp(screenH / 4, px(180), px(234));
+    int target = std::clamp(screenH / 5, px(144), px(186));
     int w = target * 16 / 9 + 2 * inset, h = target + header + inset;
     // Keep small groups in one strip. Wrap before shrinking a crowded strip, then page if needed.
     // A side dock fills columns down the screen instead of rows across it.
     int room = (P.side ? screenH : screenW) - 4 * pad + gap;
     int depth = P.depth - 3 * pad + gap;
-    int minW = px(288) + gap, minH = px(208) + gap;
+    int minW = px(240) + gap, minH = px(176) + gap;
     int n = (int)P.windows.size(), step = P.side ? minH : minW;
     int preferred = n <= 3 ? step : (P.side ? h : w) + gap;
     int lanes = n > room / preferred && depth >= 2 * (P.side ? minW : minH) ? 2 : 1;
@@ -100,8 +130,8 @@ void layout() {
     int span[2] = {}, thick = 0;
     for (int i = 0; i < count; i++) {
         Card c = thumbnail(P.windows[P.first + i], w - 2 * inset, h - header - inset);
-        int cw = nav ? w : min(w, max(px(208), (int)c.image.Width + 2 * inset)); // leave room for the title on portrait windows
-        int ch = nav ? h : min(h, max(px(148), (int)c.image.Height + header + inset));
+        int cw = nav ? w : min(w, max(px(184), (int)c.image.Width + 2 * inset)); // leave room for the title on portrait windows
+        int ch = nav ? h : min(h, max(px(132), (int)c.image.Height + header + inset));
         c.box = G::RectF(0, 0, (float)cw, (float)ch);
         span[i / perLine] += (P.side ? ch : cw) + gap;
         thick = max(thick, P.side ? cw : ch);
@@ -116,7 +146,8 @@ void layout() {
     y = std::clamp(y, (int)m.top + pad, (int)m.bottom - height - pad);
     if (width != P.surf.w || height != P.surf.h) {
         P.surf.ensure(width, height);
-        P.glass.reset(P.backdrop->strip({x, y, x + width, y + height}, P.colors.bg.GetValue(), 255 - gP.dockClear));
+        // Sample only the blurred wallpaper at quarter size. Titles and DWM thumbnails stay sharp.
+        P.glass.reset(P.backdrop->strip({x, y, x + width, y + height}, P.colors.bg.GetValue(), 255 - gP.dockClear, nullptr, 4));
         SetWindowPos(P.hwnd, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_FRAMECHANGED);
         if (!P.rounded) {
             HRGN shape = CreateRoundRectRgn(0, 0, width + 1, height + 1, px(28), px(28));
@@ -148,10 +179,11 @@ void layout() {
             c.thumb = nullptr;
         }
     }
-    POINT p;
-    GetCursorPos(&p);
-    ScreenToClient(P.hwnd, &p);
-    P.hot = hit(p);
+    POINT p{};
+    if (IsWindowVisible(P.hwnd) && GetCursorPos(&p) && WindowFromPoint(p) == P.hwnd) {
+        ScreenToClient(P.hwnd, &p);
+        hover(hit(p));
+    }
     InvalidateRect(P.hwnd, nullptr, FALSE);
 }
 
@@ -167,6 +199,7 @@ void paint(HDC dc) {
     float s = P.s;
     auto g = P.surf.gfx();
     g->Clear(pal.bg);
+    g->SetInterpolationMode(G::InterpolationModeNearestNeighbor);
     g->DrawImage(P.glass.get(), 0, 0, P.surf.w, P.surf.h);
     if (lastStart()) {
         auto arrow = [&](G::RectF r, int index, float d, bool enabled) {
@@ -218,7 +251,7 @@ void paint(HDC dc) {
     BitBlt(dc, 0, 0, P.surf.w, P.surf.h, P.surf.dc, 0, 0, SRCCOPY);
 }
 
-LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+LRESULT CALLBACK previewProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_NCCALCSIZE) return 0;
     if (m == WM_NCACTIVATE) return DefWindowProcW(h, m, w, -1);
     POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
@@ -230,18 +263,17 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_MOUSEMOVE: {
         TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
         TrackMouseEvent(&t);
-        Hit at = hit(p);
-        if (at.index != P.hot.index || at.close != P.hot.close) { P.hot = at; InvalidateRect(h, nullptr, FALSE); }
+        hover(hit(p));
         return 0;
     }
-    case WM_MOUSELEAVE: P.hot = {}; InvalidateRect(h, nullptr, FALSE); wake(); return 0;
+    case WM_MOUSELEAVE: hover({}); wake(); return 0;
     case WM_MOUSEWHEEL:
         P.wheel += GET_WHEEL_DELTA_WPARAM(w);
         scroll(-P.wheel / WHEEL_DELTA);
         P.wheel %= WHEEL_DELTA;
         return 0;
     case WM_LBUTTONDOWN: P.press = hit(p); SetCapture(h); return 0;
-    case WM_CAPTURECHANGED: P.press = {}; return 0;
+    case WM_CAPTURECHANGED: P.press = {}; hover({}); return 0;
     case WM_LBUTTONUP: {
         Hit at = hit(p), press = P.press;
         ReleaseCapture();
@@ -249,8 +281,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (at.index == BACK || at.index == NEXT) { scroll(at.index == BACK ? -1 : 1); return 0; }
         const Card& c = P.cards[at.index];
         HWND window = c.window;
-        DWORD pid = 0;
-        if (!GetWindowThreadProcessId(window, &pid) || pid != c.pid || !IsWindowVisible(window)) return 0;
+        if (!c.available()) return 0;
         if (at.close) PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE, 0);
         else { closePreviews(); activateWindow(window); }
         return 0;
@@ -271,7 +302,7 @@ void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT 
     P.depth = !P.side ? anchor.y - monitor.top : gP.edge == EDGE_LEFT ? monitor.right - anchor.x : anchor.x - monitor.left;
     if (P.depth <= 0) return;
     WNDCLASSW wc{};
-    wc.lpfnWndProc = proc;
+    wc.lpfnWndProc = previewProc;
     wc.hInstance = gInst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.lpszClassName = L"DockBarPreviews";
@@ -291,6 +322,8 @@ void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT 
     int length = P.side ? monitor.bottom - monitor.top : monitor.right - monitor.left;
     P.s = min({scale, length / (P.side ? 288.f : 368.f), P.depth / (P.side ? 232.f : 168.f)});
     P.first = P.wheel = 0;
+    BOOL disable = TRUE;
+    DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &disable, sizeof disable);
     int round = 2;
     DwmSetWindowAttribute(h, 33, &round, sizeof round);
     P.rounded = SUCCEEDED(DwmGetWindowAttribute(h, 33, &round, sizeof round)) && round == 2;
@@ -299,6 +332,7 @@ void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT 
     GetAsyncKeyState(VK_ESCAPE); // ignore a tap from before the popup opened
     layout();
     ShowWindow(h, SW_SHOWNOACTIVATE);
+    UpdateWindow(h);
 }
 
 void updatePreviews(const vector<HWND>& windows) {

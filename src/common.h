@@ -122,7 +122,7 @@ struct Backdrop {           // small, blurred copy of the wallpaper on one monit
     RECT mon{};
     int w = 0, h = 0;
     vector<DWORD> px;
-    G::Bitmap* strip(RECT screenRect, DWORD tint, int tintAlpha, float* lum = nullptr) const;
+    G::Bitmap* strip(RECT screenRect, DWORD tint, int tintAlpha, float* lum = nullptr, int step = 1) const;
 };
 Backdrop makeBackdrop(HMONITOR m);
 wstring wallpaperSignature();

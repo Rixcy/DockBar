@@ -45,7 +45,7 @@ Ident identOf(HWND) { return {}; }
 wstring appName(const Ident&) { return L"Sample"; }
 void activateWindow(HWND) {}
 Backdrop makeBackdrop(HMONITOR) { return {}; }
-G::Bitmap* Backdrop::strip(RECT, DWORD, int, float*) const { return nullptr; }
+G::Bitmap* Backdrop::strip(RECT, DWORD, int, float*, int) const { return nullptr; }
 
 static int failures;
 static void check(bool ok, const char* what, float s, float got, float want) {

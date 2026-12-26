@@ -29,6 +29,20 @@ static void captureMenu(vector<MenuItem> items, POINT, MenuPlace, std::function<
 #undef GetCursorPos
 #include "../src/icons.cpp"
 
+// Observe the requests without starting a system-wide Peek during the test.
+static HWND peekTarget;
+static int peekCalls;
+static bool rejectPeek;
+static HRESULT WINAPI samplePeek(BOOL on, HWND target, HWND panel, UINT, UINT_PTR) {
+    peekCalls++;
+    if (panel != previewWindow() || (on && rejectPeek)) return E_FAIL;
+    peekTarget = on ? target : nullptr;
+    return S_OK;
+}
+#define GetProcAddress(module, name) samplePeek
+#include "../src/previews.cpp"
+#undef GetProcAddress
+
 static int failures;
 static void check(bool ok, const char* what) {
     printf("%s  %s\n", ok ? "ok  " : "FAIL", what);
@@ -94,7 +108,7 @@ static void checkHover() {
 }
 static void checkPreviews() {
     auto note = [](const wchar_t* title) {
-        return CreateWindowExW(0, L"STATIC", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 400, 240, nullptr, nullptr, gInst, nullptr);
+        return CreateWindowExW(0, L"STATIC", title, WS_OVERLAPPEDWINDOW | WS_VISIBLE, 40, 40, 960, 540, nullptr, nullptr, gInst, nullptr);
     };
     HWND a = note(L"First"), b = note(L"Second");
     ShowWindow(a, SW_MINIMIZE);
@@ -107,8 +121,10 @@ static void checkPreviews() {
         pointerPos = MAKELONG(D.mr.left, D.mr.top);
         dockTick(.016);
         mouse(WM_MOUSEMOVE, 'N');
-        check(settleMotion() && !previewWindow(), "passing over the icon does not immediately open previews");
-        sampleTime += .5;
+        dockTick(.016);
+        sampleTime += .08;
+        check(settleMotion() && !previewWindow(), "a brief pass over an icon does not open previews");
+        sampleTime += .08;
         dockPoll();
         dockTick(.016);
         return previewWindow();
@@ -118,7 +134,7 @@ static void checkPreviews() {
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
     };
     HWND active = GetActiveWindow(), popup = hover();
-    check(popup && IsWindowVisible(popup) && GetActiveWindow() == active, "lingering on a group opens previews without taking focus");
+    check(popup && IsWindowVisible(popup) && GetActiveWindow() == active, "previews open within 160 ms without taking focus");
     RECT r{};
     GetWindowRect(popup, &r);
     int w = r.right - r.left, h = r.bottom - r.top;
@@ -129,17 +145,37 @@ static void checkPreviews() {
     sampleTime += 1;
     check(settleMotion() && previewWindow() == popup && D.hover && D.hide.value == 0, "crossing the gap to a preview holds the auto-hidden dock open");
 
+    LPARAM first = MAKELPARAM(w / 4, h / 2);
+    LPARAM second = MAKELPARAM(3 * w / 4, h / 2);
+    int inset = (int)(22 * D.s);
+    LPARAM close = MAKELPARAM(w - inset, inset);
+    SendMessageW(popup, WM_MOUSEMOVE, 0, first);
+    SendMessageW(popup, WM_MOUSEMOVE, 0, first);
+    check(peekTarget == a && peekCalls == 1, "moving within a preview starts just one Peek");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, second);
+    check(peekTarget == b && IsIconic(a) && IsIconic(b) && GetActiveWindow() == active,
+          "crossing to another card peeks without restoring or activating either window");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, close);
+    check(!peekTarget, "pointing at the close button ends Peek");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, first);
+    rejectPeek = true;
+    SendMessageW(popup, WM_MOUSEMOVE, 0, second);
+    rejectPeek = false;
+    check(!peekTarget && GetActiveWindow() == active, "an unavailable Peek clears the previous target without switching apps");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, first);
+    SendMessageW(popup, WM_MOUSELEAVE, 0, 0);
+    check(!peekTarget && previewWindow() == popup, "leaving a card ends Peek before the panel closes");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, second);
     std::reverse(windows.begin(), windows.end());
     dockRefreshApps();
-    LPARAM second = MAKELPARAM(3 * w / 4, h / 2);
+    check(peekTarget == b, "a focus reorder preserves the hovered window");
     SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, second);
     SendMessageW(popup, WM_LBUTTONUP, 0, second);
     dispatch();
-    check(!previewWindow() && IsIconic(a) && !IsIconic(b), "a focus reorder does not change which window the preview restores");
+    check(!peekTarget && !previewWindow() && IsIconic(a) && !IsIconic(b), "a click ends Peek and restores just that window");
 
     popup = hover();
-    int inset = (int)(22 * D.s);
-    LPARAM close = MAKELPARAM(w - inset, inset);
+    SendMessageW(popup, WM_MOUSEMOVE, 0, second);
     SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, close);
     DestroyWindow(a);
     HWND c = note(L"Replacement");
@@ -147,7 +183,7 @@ static void checkPreviews() {
     dockRefreshApps();
     SendMessageW(popup, WM_LBUTTONUP, 0, close);
     dispatch();
-    check(IsWindow(b) && IsWindow(c), "a replacement under a held close button is not closed");
+    check(!peekTarget && IsWindow(b) && IsWindow(c), "a replacement under a held close button is neither peeked nor closed");
     SendMessageW(popup, WM_LBUTTONDOWN, MK_LBUTTON, close);
     SendMessageW(popup, WM_LBUTTONUP, 0, close);
     dispatch();
@@ -156,8 +192,17 @@ static void checkPreviews() {
     dockRefreshApps();
     check(!previewWindow() && !hover(), "a single remaining window goes back to its normal label");
 
+    while (windows.size() < 6) windows.push_back(note(L"Another note"));
+    openPreviews(windows, nullptr, {1720, 1240}, {0, 0, 3440, 1440}, 1.25f, D.backdrop);
+    popup = previewWindow();
+    GetClientRect(popup, &r);
+    check(!lastStart() && r.right < 2700 && r.bottom <= 306, "six wide windows fit in a compact strip at 125% scale");
+    SendMessageW(popup, WM_MOUSEMOVE, 0, MAKELPARAM(80, 90));
+    SendMessageW(popup, WM_CLOSE, 0, 0);
+    check(!peekTarget && !previewWindow(), "dismissing the panel ends Peek");
+
     // On this display six windows fit in two rows. Scroll the seventh into the bottom right.
-    while (windows.size() < 7) windows.push_back(note(L"Another note"));
+    windows.push_back(note(L"One more note"));
     for (HWND window : windows) ShowWindow(window, SW_MINIMIZE);
     openPreviews(windows, nullptr, {480, 600}, {0, 0, 960, 700}, 1, D.backdrop);
     popup = previewWindow();
