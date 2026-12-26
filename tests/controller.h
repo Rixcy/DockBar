@@ -1,4 +1,6 @@
 #pragma once
+#include "../src/common.h"
+
 // ---------- What main.cpp normally provides ----------
 HINSTANCE gInst;
 HWND gCtl;

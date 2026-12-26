@@ -1,10 +1,8 @@
 // Checks the menu bar's handling of other programs' icons, without touching the real desktop: everything runs on a
 // private, invisible desktop with a stand-in for Explorer, and the registry is redirected to a throwaway key.
-#include "../src/common.h"
+#include "controller.h"
 #include <shlwapi.h>
 #include <cstdio>
-
-#include "controller.h"
 
 static const wchar_t* DESK = L"DockBarTest";
 static const wchar_t* HIVE = L"Software\\DockBarTest";

@@ -419,7 +419,12 @@ static Bmp fromHIcon(HICON hi, int limit = 0) {
     int n = bm.bmWidth, h = ii.hbmColor ? bm.bmHeight : bm.bmHeight / 2; // a black-and-white icon stacks its two masks
     if (ii.hbmColor) DeleteObject(ii.hbmColor);
     if (ii.hbmMask) DeleteObject(ii.hbmMask);
-    if (n <= 0 || h <= 0 || (limit && (n > limit || h > limit))) return nullptr;
+    if (n <= 0 || h <= 0) return nullptr;
+    if (limit && max(n, h) > limit) { // bound both temporary surfaces even for oversized tray artwork
+        int side = max(n, h);
+        n = max(1, MulDiv(n, limit, side));
+        h = max(1, MulDiv(h, limit, side));
+    }
     // Drawn over black and over white, the difference gives exact alpha for any icon format.
     Surface s[2];
     for (int k = 0; k < 2; k++) {
