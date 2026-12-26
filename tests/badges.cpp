@@ -10,6 +10,14 @@ static void check(bool ok, const char* what) {
     if (!ok) failures++;
 }
 
+// Observe delivery before DockBar handles the message so a forwarding or drawing bug can't trigger the Wine fallback.
+static WNDPROC originalBand;
+static bool receivedOverlay;
+static LRESULT CALLBACK observeBand(HWND h, UINT m, WPARAM w, LPARAM l) {
+    if (m == WM_USER + 79) receivedOverlay = true;
+    return CallWindowProcW(originalBand, h, m, w, l);
+}
+
 static int forwarded, cleared;
 static LRESULT CALLBACK explorer(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_USER + 79) {
@@ -99,7 +107,8 @@ int wmain(int argc, wchar_t** argv) {
     check(SendMessageW(band, WM_USER + 80, (WPARAM)app, 0) == 42, "other taskband calls keep Explorer's reply");
 
     bool messages = argc > 1 && wstring(argv[1]) == L"--messages";
-    int path = messages ? 2 : 1;
+    bool requireApi = argc > 1 && wstring(argv[1]) == L"--api";
+    int path = messages || requireApi ? 2 : 1;
     wstring folder = argc > path ? argv[path] : L"";
     ITaskbarList3* taskbar = nullptr;
     if (!messages && (FAILED(CoCreateInstance(CLSID_TaskbarList, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar))) ||
@@ -108,12 +117,25 @@ int wmain(int argc, wchar_t** argv) {
         HICON icon = text ? countIcon(text) : nullptr;
         if (text && !icon) { check(false, "created sample badge"); return; }
         if (messages) SendMessageW(band, WM_USER + 79, (WPARAM)h, (LPARAM)icon);
-        else check(SUCCEEDED(taskbar->SetOverlayIcon(h, icon, text)), "Windows accepted SetOverlayIcon");
+        else check(SUCCEEDED(taskbar->SetOverlayIcon(h, icon, text)), "SetOverlayIcon returned success");
         if (icon) DestroyIcon(icon); // the sender releases its copy immediately
     };
     setupDock(app);
     auto plain = frame();
+    bool probeWine = !messages && !requireApi && GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version");
+    if (probeWine) {
+        originalBand = (WNDPROC)SetWindowLongPtrW(band, GWLP_WNDPROC, (LONG_PTR)observeBand);
+        if (!originalBand) { puts("Could not observe the test taskband"); return 2; }
+    }
     set(app, L"3");
+    if (probeWine) {
+        SetWindowLongPtrW(band, GWLP_WNDPROC, (LONG_PTR)originalBand);
+        if (!failures && !receivedOverlay) {
+            puts("SKIP  Wine accepted SetOverlayIcon without delivery. Testing direct taskband messages.");
+            messages = true;
+            set(app, L"3");
+        }
+    }
     auto three = frame(folder.empty() ? L"" : folder + L"\\badge.jpg");
     check(three != plain && forwarded == 1, "a 3 survives release and reaches both the dock and Explorer");
     set(second, L"8");

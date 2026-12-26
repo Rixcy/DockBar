@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run after ./build.sh. Under Wine use RUNNER=wine tests/badges.sh --messages. Pass a folder to save the dock.
+# Run after ./build.sh. Usage: [RUNNER=wine] tests/badges.sh [--api|--messages] [capture folder]
 set -eu
 cd "$(dirname "$0")/.."
 CXX=${CROSS-x86_64-w64-mingw32-}g++
