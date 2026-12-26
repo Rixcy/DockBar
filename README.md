@@ -66,10 +66,28 @@ pinned, and each AutoHotkey script has its own pin.
 If an icon is missing, restart its app. A few apps, mostly ones run as administrator, only announce their icon when they
 start. **Show Windows Taskbar for 10 Seconds**, in the Apple menu, always shows them all.
 
-The clock opens notifications, and the icons beside it open search and Quick Settings. Quick Settings and notifications
+The clock opens notifications, and the icons beside it open Spotlight and Quick Settings. Quick Settings and notifications
 appear just below the menu bar. Scroll over the speaker to change the volume.
 
 With several monitors, each one gets a menu bar and you choose which one has the dock.
+
+## Spotlight
+
+Click the magnifying glass on the menu bar, or press **Alt+Space** with [Mac Keyboard Shortcuts](#mac-keyboard-shortcuts)
+on. This takes the place of the usual Alt+Space window menu. **Right-click** the magnifying glass or press **Win+S**
+for Windows Search.
+
+Type part of a name. Try `vsc` for Visual Studio Code, `notpead` for Notepad, `pdf budget` for **Budget 2026.pdf** or
+`volume` for Sound settings. To narrow the results, start with `app:`, `window:`, `file:`, `folder:` or `settings:`.
+
+Use **↑** and **↓** to choose a result. **Enter** opens it or switches to that window. **Ctrl+Enter** shows a file or
+folder in File Explorer. **Esc** closes Spotlight and takes you back to your app.
+
+DockBar searches your pins, open windows, Start menu, Store apps and common settings. It indexes up to 100,000 local
+file and folder names in your user folder, including Desktop, Documents and Downloads. It skips hidden and online-only
+files. It keeps the index in memory, reads no document contents and saves no search history. When you open Spotlight,
+DockBar refreshes the index in the background if Windows reported a name change in a watched folder or the last scan
+was more than 30 seconds ago.
 
 ## Settings
 
@@ -94,6 +112,7 @@ These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt
 
 | Press | What it does |
 | --- | --- |
+| Alt+Space | Open or close [Spotlight](#spotlight) |
 | Alt+C, V, X, A, Z, S, F, W, T, N, O, P, L, R, B, I, U | The same shortcut with Ctrl. In a terminal, Alt+C and Alt+V copy and paste. |
 | Alt+Shift+Z, Alt+Shift+S, Alt+Shift+T | Redo, Save As, reopen a closed tab |
 | Alt+Q, Alt+M, Alt+G | Quit, minimise, find next |
@@ -131,7 +150,7 @@ sudo apt install g++-mingw-w64-x86-64-posix
 That makes `DockBar.exe`. Run it with `--portable` to try it without installing.
 
 The scripts in `tests` check a build. Run them on Windows, except `tests/run.sh`, which checks the Mac keyboard shortcuts
-under Wine.
+and Spotlight under Wine.
 
 You can also run `RUNNER=wine tests/menubar.sh` and `RUNNER=wine tests/badges.sh` after building. The badge test
 tries `SetOverlayIcon` first. If Wine reports success without sending the badge, the test prints a skip for API delivery

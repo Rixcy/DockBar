@@ -234,6 +234,7 @@ static void tearDown() {
     macKeysStop();
     for (auto& h : sHooks) { if (h) UnhookWinEvent(h); h = nullptr; }
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
+    closeSpotlight();
     closeMenu();
     trayStop();
     dockDestroy();
@@ -294,7 +295,8 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_MENU: menuPoll(); break;
         }
         return 0;
-    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); return 0;
+    case WM_SPOTLIGHT: if (gOn && macKeysOn()) toggleSpotlight(); return 0;
+    case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); spotlightRefresh(); return 0;
     case WM_FILE_PICKED: {
         std::unique_ptr<FilePick> p((FilePick*)l);
         if (p->path.empty()) return 0;

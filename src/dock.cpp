@@ -795,6 +795,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         wake();
         return 0;
     case WM_LBUTTONDOWN:
+        closeSpotlight();
         closeMenu();
         D.press = itemAt(along(p));
         D.grab = grabFor(D.press);
@@ -812,9 +813,10 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     case WM_CAPTURECHANGED: endGrab(true); return 0;
     case WM_MBUTTONUP:
+        closeSpotlight();
         if (ItemPtr i = itemAt(along(p))) clicked(i, true);
         return 0;
-    case WM_RBUTTONUP: contextMenu(itemAt(along(p))); return 0;
+    case WM_RBUTTONUP: closeSpotlight(); contextMenu(itemAt(along(p))); return 0;
     case WM_DROPFILES: dropped((HDROP)w); return 0;
     }
     return DefWindowProcW(h, m, w, l);
