@@ -4,19 +4,7 @@
 #include <shlwapi.h>
 #include <cstdio>
 
-// ---------- What main.cpp normally provides ----------
-HINSTANCE gInst;
-HWND gCtl;
-std::atomic<bool> gOn;
-bool gHotkey = true;
-void wake() {}
-void turnOn() {}
-void turnOff() {}
-void quitApp() {}
-void rebuild() {}
-void toggleMacKeys() {}
-bool startsWithWindows() { return true; }
-void setStartWithWindows(bool) {}
+#include "controller.h"
 
 static const wchar_t* DESK = L"DockBarTest";
 static const wchar_t* HIVE = L"Software\\DockBarTest";

@@ -18,6 +18,15 @@ struct Item {
     bool movable() const { return kind == K_APP || kind == K_SEP; }
 };
 typedef std::shared_ptr<Item> ItemPtr;
+struct Overlay {
+    HWND window;
+    DWORD pid;
+    SmallIcon image;
+    bool alive() const {
+        DWORD owner = 0;
+        return GetWindowThreadProcessId(window, &owner) && owner == pid;
+    }
+};
 enum Grab { G_NONE, G_ITEM, G_RESIZE, G_MOVE };
 
 static struct Dock {
@@ -29,6 +38,7 @@ static struct Dock {
     int x = 0, y = 0;           // window position on screen
     Surface surf;
     vector<ItemPtr> items;
+    vector<Overlay> overlays;   // most recently set first, independent of window focus
     vector<DWORD> glass;        // blurred wallpaper behind the dock, along the whole screen edge
     RECT glassAt{};
     int capW = 0, skinH = 0, skinPad = 0;
@@ -278,8 +288,26 @@ void dockLive(bool on) {
 void dockPreviewZoom(bool on) { D.preview = on; dockInvalidate(); }
 
 // ---------- Keeping up with open windows ----------
+void dockOverlay(HWND window, HICON icon) {
+    DWORD pid = 0;
+    if (!window || !GetWindowThreadProcessId(window, &pid)) return;
+    SmallIcon image;
+    if (icon) {
+        image = smallIcon(icon, false);
+        if (!image.bmp) return;
+    }
+    auto& v = D.overlays;
+    auto old = std::find_if(v.begin(), v.end(), [window](const Overlay& o) { return o.window == window; });
+    if (old != v.end()) v.erase(old);
+    else if (!icon) return;
+    if (icon) v.insert(v.begin(), {window, pid, image});
+    dockInvalidate();
+}
+
 void dockRefreshApps() {
     if (!D.hwnd) return;
+    auto& overlays = D.overlays;
+    overlays.erase(std::remove_if(overlays.begin(), overlays.end(), [](const Overlay& o) { return !o.alive(); }), overlays.end());
     vector<HWND> wins = appWindows();
     std::map<Item*, vector<HWND>> next;
     vector<ItemPtr> fresh;
@@ -360,6 +388,16 @@ static float bounceY(const Item& i, double now) {
     return (float)(4 * t * (1 - t)) * D.cell * .42f;
 }
 static bool draggedOut() { return D.dragC > gap() + glassH() + D.cell * .5f; }
+static void drawItem(G::Graphics& g, const Item& i, G::RectF r, float alpha) {
+    drawIcon(D.surf, iconFor(i), r.X, r.Y, r.Width, alpha);
+    if (i.wins.empty() || r.Width < 1) return;
+    for (auto& o : D.overlays) {
+        if (std::find(i.wins.begin(), i.wins.end(), o.window) == i.wins.end() || !o.alive()) continue;
+        float size = min(r.Width * .5f, max(16 * D.s, r.Width * .36f));
+        drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
+        break;
+    }
+}
 static void render() {
     float s = D.s, gh = glassH(), off = hideBy(), base = iconBase() - off;
     double now = nowSec();
@@ -390,7 +428,7 @@ static void render() {
             continue;
         }
         G::RectF r = box(x, base + bounceY(*i, now), w, w);
-        drawIcon(D.surf, iconFor(*i), r.X, r.Y, w, i->appear);
+        drawItem(*g, *i, r, i->appear);
         if (gP.dots && !i->wins.empty()) { G::PointF p = at(x + w / 2, iconBase() - off); dot(*g, p.X, p.Y, 2 * s * min(1.f, i->appear), ink); }
     }
     if (D.drag) {
@@ -398,7 +436,7 @@ static void render() {
         if (D.drag->kind == K_APP) {
             float w = D.cell * 1.08f, room = out ? 34 * s : 0, c = min(max(D.dragC - w / 2, 0.f), depth() - w - room); // room for the label
             G::RectF r = box(D.dragX - w / 2, c, w, w);
-            drawIcon(D.surf, iconFor(*D.drag), r.X, r.Y, w, out ? .6f : 1);
+            drawItem(*g, *D.drag, r, out ? .6f : 1);
             if (out && D.drag->pinned) bubble(*g, L"Remove", D.dragX, c + w - 4 * s);
         } else if (out) bubble(*g, L"Remove", D.dragX, min(D.dragC, depth() - 44 * s));
     } else if (D.hot && !D.hot->line() && D.mag > .3f && !D.preview && !menuOpen() && D.hide < .5f)
@@ -820,6 +858,7 @@ void dockDestroy() {
     D.hwnd = nullptr;
     DestroyWindow(h);
     D.items.clear();
+    D.overlays.clear();
     D.hot = D.press = D.drag = D.menuFor = nullptr;
     D.surf.release();
 }
