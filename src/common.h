@@ -147,8 +147,8 @@ struct SmallIcon {
     std::shared_ptr<G::Bitmap> bmp;
     bool mono = false;      // one flat grey, white or black: drawn in the text colour so it always shows up
 };
-SmallIcon smallIcon(HICON h);
-void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink);
+SmallIcon smallIcon(HICON h, bool tintMono = true);
+void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha = 1);
 
 // ---------- apps.cpp ----------
 struct Ident { wstring aumid, exe; };
@@ -242,6 +242,7 @@ void dockCreate();
 void dockDestroy();
 void dockLayout();                           // monitor, DPI, theme or wallpaper changed
 void dockRefreshApps();
+void dockOverlay(HWND window, HICON icon);    // null clears this window's taskbar badge
 bool dockTick(double dt);                    // one animation frame; true while it needs more
 void dockPoll();
 void dockSetHidden(bool hidden);
