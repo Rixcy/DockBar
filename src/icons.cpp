@@ -356,6 +356,29 @@ static IconPtr genericIcon() {
 }
 
 // ---------- Reading icons from Windows ----------
+// Windows sometimes centres a small icon in a large, faint frame. Only remove
+// the outer strip when a wide transparent gap separates it from the artwork.
+static void stripShellFrame(vector<DWORD>& v, int w, int h) {
+    if (w != h || w < 64) return;
+    const int strip = w / 16, inset = w / 4;
+    bool left = false, right = false, top = false, bottom = false;
+    auto depth = [=](int x, int y) { return min(min(x, w - 1 - x), min(y, h - 1 - y)); };
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int d = depth(x, y);
+            DWORD a = v[(size_t)y * w + x] >> 24;
+            if (!a || d >= inset) continue;
+            if (d >= strip || a > 128) return;
+            left |= x < strip;
+            right |= x >= w - strip;
+            top |= y < strip;
+            bottom |= y >= h - strip;
+        }
+    if (!left || !right || !top || !bottom) return;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            if (depth(x, y) < strip) v[(size_t)y * w + x] = 0;
+}
 static Bmp fromHBitmap(HBITMAP hb) {
     BITMAP bm{};
     if (!GetObjectW(hb, sizeof bm, &bm) || bm.bmWidth < 1) return nullptr;
@@ -385,6 +408,7 @@ static Bmp fromHBitmap(HBITMAP hb) {
             p = a << 24 | (p >> 16 & 255) * a / 255 << 16 | (p >> 8 & 255) * a / 255 << 8 | (p & 255) * a / 255;
         }
     }
+    stripShellFrame(v, w, h);
     return fromPixels(v, w, h);
 }
 static Bmp fromHIcon(HICON hi) {
