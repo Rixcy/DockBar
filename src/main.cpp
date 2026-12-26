@@ -12,7 +12,6 @@ static bool sAwake = false, sQuit = false;
 static HWINEVENTHOOK sHooks[4];
 static wstring sWallSig;
 
-enum { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_MENU = 9 };
 static const int HOTKEY = 1;
 
 void wake() { if (!sAwake) { sAwake = true; PostMessageW(gCtl, WM_NULL, 0, 0); } }
@@ -204,6 +203,7 @@ void turnOn() {
     barsStatus();
     barsCreate();
     dockCreate();
+    trayStart();
     sWallSig = wallpaperSignature();
     barsForeground(GetForegroundWindow());
     const DWORD ev[4][2] = {{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
@@ -221,6 +221,7 @@ static void tearDown() {
     for (auto& h : sHooks) { if (h) UnhookWinEvent(h); h = nullptr; }
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
     closeMenu();
+    trayStop();
     dockDestroy();
     barsDestroy();
     restoreDesktop(true);
@@ -241,7 +242,7 @@ void quitApp() {
 // ---------- Hidden controller window ----------
 static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == sTaskbarCreated && m) { // Explorer restarted, so everything it knew about us is gone
-        if (gOn) { taskbarHide(); SetTimer(h, T_REBUILD, 800, nullptr); }
+        if (gOn) { trayPoll(); taskbarHide(); SetTimer(h, T_REBUILD, 800, nullptr); }
         else trayIcon(true);
         return 0;
     }
@@ -258,6 +259,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             n++;
             barsStatus();
             if (n % 5 == 0) { checkTrash(); watchdogStart(); barsCheckWorkArea(); dockRefreshApps(); }
+            trayTidy();
             if (n % 20 == 0 && wallpaperSignature() != sWallSig) rebuild();
             break;
         }
@@ -267,11 +269,13 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             if (f != last) { last = f; barsForeground(f); dockRefreshApps(); } // in case Windows sent no event
             dockPoll();
             taskbarEnforce();
+            trayPoll();
             checkFullscreen();
             break;
         }
         case T_REBUILD: KillTimer(h, T_REBUILD); rebuild(); break;
         case T_WALL: KillTimer(h, T_WALL); rebuild(); break;
+        case T_TRAY: KillTimer(h, T_TRAY); barsTray(); break;
         case T_MENU: menuPoll(); break;
         }
         return 0;

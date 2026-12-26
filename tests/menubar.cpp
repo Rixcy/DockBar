@@ -10,6 +10,11 @@ bool gHotkey;
 // The rest of the program, which drawing never calls.
 void openMenu(vector<MenuItem>, POINT, MenuPlace, std::function<void()>) {}
 void closeMenu() {}
+void updateMenu(vector<MenuItem>) {}
+vector<TrayIcon> trayIcons(bool) { return {}; }
+void trayClick(const TrayIcon&, bool) {}
+wstring TrayIcon::label() const { return {}; }
+void drawSmallIcon(G::Graphics&, const SmallIcon&, G::RectF, G::Color) {}
 bool menuOpen() { return false; }
 MenuItem menuSep() { return {}; }
 void taskbarPeek() {}

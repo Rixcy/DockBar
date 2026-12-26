@@ -31,6 +31,7 @@ enum {
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE             // wParam = Cmd, sent by a second copy of the program
 };
+enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT };
 
 extern HINSTANCE gInst;
@@ -111,6 +112,12 @@ void iconArrived(IconResult* r);
 void drawIcon(Surface& s, const IconPtr& i, float x, float y, float size, float alpha = 1);
 void squircle(G::GraphicsPath& p, G::RectF r);
 vector<DWORD> pixels(G::Bitmap* b);
+struct SmallIcon {
+    std::shared_ptr<G::Bitmap> bmp;
+    bool mono = false;      // one flat grey, white or black: drawn in the text colour so it always shows up
+};
+SmallIcon smallIcon(HICON h);
+void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink);
 
 // ---------- apps.cpp ----------
 struct Ident { wstring aumid, exe; };
@@ -142,11 +149,14 @@ struct MenuItem {
     wstring text, key;
     std::function<void()> fn;
     bool enabled = true, checked = false, sep = false;
+    SmallIcon image;
+    std::function<void(bool right)> click;   // instead of fn: takes both buttons, and a left click leaves the menu open
     std::function<void(G::Graphics&, G::RectF)> preview;
 };
 MenuItem menuSep();
 enum MenuPlace { MENU_BELOW, MENU_ABOVE };
 void openMenu(vector<MenuItem> items, POINT anchor, MenuPlace place, std::function<void()> onClose = nullptr);
+void updateMenu(vector<MenuItem> items);     // new contents for the open menu
 void closeMenu();
 bool menuOpen();
 void menuPoll();                             // closes the menu on outside click or Esc
@@ -167,6 +177,25 @@ void appbarRemove(HWND h);
 void watchdogStart();
 int watchdogMain(DWORD pid);
 
+// ---------- tray.cpp ----------
+struct TrayIcon {
+    HWND hwnd = nullptr;
+    UINT uid = 0, callback = 0, version = 0;
+    GUID guid{};
+    wstring tip, exe, app;
+    SmallIcon image;
+    bool hidden = false;
+    bool inBar = false;     // kept on the taskbar in Windows Settings, so shown in the bar itself
+    wstring label() const;
+};
+HWND explorerTray();                         // the real taskbar, never our stand-in
+void trayStart();
+void trayStop();
+void trayPoll();                             // stay in front of Explorer's taskbar window
+void trayTidy();                             // drop icons of ended programs, reread the user's choices
+vector<TrayIcon> trayIcons(bool inBar);
+void trayClick(const TrayIcon& t, bool right);
+
 // ---------- dock.cpp ----------
 void dockCreate();
 void dockDestroy();
@@ -186,6 +215,8 @@ void barsForeground(HWND h);
 void barsStatus();                           // poll the clock, battery, sound and network
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
+void barsTray();                             // other programs' icons changed
+bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 
 // ---------- mackeys.cpp ----------
 bool macKeysOn();

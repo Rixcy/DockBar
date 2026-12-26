@@ -32,7 +32,11 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
   item does nothing in an app that lacks that shortcut.
 - **Status icons** open Windows Quick Settings, Search, and Notifications. Quick Settings and Notifications appear just
   below the menu bar. Scroll over the speaker to change the volume.
-- **Other apps' tray icons** (OneDrive and so on): Apple menu > Show Windows Taskbar for 10 Seconds.
+- **Other apps' icons** (AutoHotkey, OneDrive and so on): click the small down arrow left of the status icons. Click,
+  double-click and right-click work as they do on the Windows taskbar. Icons you keep on the taskbar in Windows Settings
+  sit in the menu bar itself; **Choose Icons for the Menu Bar** in the list opens that page.
+- **An icon is missing?** Restart its app. A few apps, mostly ones run as administrator, only announce their icon when
+  they start. Apple menu > Show Windows Taskbar for 10 Seconds always shows them all.
 - With several monitors, each has a menu bar; the dock is on the main one.
 
 ## Mac keyboard shortcuts (optional, off by default)
@@ -51,5 +55,6 @@ If you share a keyboard through Deskflow, they pause while another computer has 
 
 ## Building it yourself
 `./build.sh` with the free MinGW-w64 compiler, then `tests/menubar.sh` to check that the menu bar logo lines up with the
-words, `tests/flyout.sh` to check that the Windows panels open below the menu bar, and `tests/run.sh` to check the keyboard
-shortcuts under Wine. The Inter typeface is included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.
+words, `tests/tray.sh` to check other apps' icons on a private, invisible desktop, `tests/flyout.sh` to check that the
+Windows panels open below the menu bar, and `tests/run.sh` to check the keyboard shortcuts under Wine. The Inter typeface is
+included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.

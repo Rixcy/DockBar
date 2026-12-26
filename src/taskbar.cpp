@@ -7,14 +7,18 @@ static HANDLE sDog = nullptr;
 static vector<HWND> trays() {
     vector<HWND> v;
     for (auto c : {L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd"})
-        for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, c, nullptr));) v.push_back(h);
+        for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, c, nullptr));) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(h, &pid);
+            if (pid != GetCurrentProcessId()) v.push_back(h); // not our own stand-in
+        }
     return v;
 }
 static UINT trayState() { APPBARDATA a{}; a.cbSize = sizeof a; return (UINT)SHAppBarMessage(ABM_GETSTATE, &a); }
 static void setTrayState(UINT st) {
     APPBARDATA a{};
     a.cbSize = sizeof a;
-    a.hWnd = FindWindowW(L"Shell_TrayWnd", nullptr);
+    a.hWnd = explorerTray();
     a.lParam = st;
     if (a.hWnd) SHAppBarMessage(ABM_SETSTATE, &a);
 }
@@ -46,7 +50,7 @@ void taskbarEnforce() {
         GetCursorPos(&p);
         HWND u = GetAncestor(WindowFromPoint(p), GA_ROOT);
         DWORD shell = 0, a = 0;
-        GetWindowThreadProcessId(FindWindowW(L"Shell_TrayWnd", nullptr), &shell);
+        GetWindowThreadProcessId(explorerTray(), &shell);
         if (u) GetWindowThreadProcessId(u, &a);
         if (nowSec() < sPeekUntil || (a && a == shell && !isDesktopWindow(u) && !isAppWindow(u))) return;
         sPeekUntil = 0;
@@ -59,7 +63,7 @@ void taskbarPeek() {
     sPeekUntil = nowSec() + 10;
     dockSetHidden(true);
     for (HWND h : trays()) ShowWindow(h, SW_SHOWNOACTIVATE);
-    if (HWND t = FindWindowW(L"Shell_TrayWnd", nullptr)) SetForegroundWindow(t); // slides the auto-hidden bar into view
+    if (HWND t = explorerTray()) SetForegroundWindow(t); // slides the auto-hidden bar into view
 }
 
 // ---------- Reserved screen space ----------

@@ -5,7 +5,7 @@
 #include <powrprof.h>
 #include <cmath>
 
-enum Id { B_LOGO, B_APP, B_FILE, B_EDIT, B_VIEW, B_WINDOW, B_HELP, B_BATTERY, B_SOUND, B_NET, B_SEARCH, B_CONTROL, B_CLOCK, B_COUNT };
+enum Id { B_LOGO, B_APP, B_FILE, B_EDIT, B_VIEW, B_WINDOW, B_HELP, B_TRAY, B_BATTERY, B_SOUND, B_NET, B_SEARCH, B_CONTROL, B_CLOCK, B_COUNT }; // from B_COUNT on: other programs' icons
 enum Net { NET_NONE, NET_WIFI, NET_WIRED };
 
 static struct Status {
@@ -30,7 +30,8 @@ struct Bar {
     std::unique_ptr<G::Bitmap> glass;
     bool lightText = false, hidden = false;
     int hot = -1, open = -1, retries = 0;
-    G::RectF at[B_COUNT];
+    vector<TrayIcon> icons;
+    vector<G::RectF> at;
 };
 static vector<std::unique_ptr<Bar>> bars;
 static HWND sTarget = nullptr;      // the app whose name is shown
@@ -125,6 +126,9 @@ static void icon(G::Graphics& g, int id, G::RectF r, float cy, float s, G::Color
         G::Pen hd(c, 1.9f * s);
         hd.SetStartCap(G::LineCapRound); hd.SetEndCap(G::LineCapRound);
         g.DrawLine(&hd, cx + 2.6f * s, cy + 2.2f * s, cx + 6 * s, cy + 5.8f * s);
+    } else if (id == B_TRAY) {
+        G::PointF v[3] = {{cx - 4.5f * s, cy - 2 * s}, {cx, cy + 2.5f * s}, {cx + 4.5f * s, cy - 2 * s}};
+        g.DrawLines(&pen, v, 3);
     } else if (id == B_CONTROL) {
         for (int i = 0; i < 2; i++) {
             float y = cy + (i ? 1.2f : -6.6f) * s;
@@ -151,7 +155,8 @@ static void render(Bar& b) {
 
     float mid = capMiddle(F_TEXT, px, b.h); // icons line up with the words, not the bar's edges
 
-    for (auto& r : b.at) r = G::RectF();
+    b.icons = trayIcons(true);
+    b.at.assign(B_COUNT + b.icons.size(), G::RectF());
     wstring app = sApp.size() > 40 ? sApp.substr(0, 39) + L"\u2026" : sApp;
     const wstring label[] = {L"", app, L"File", L"Edit", L"View", L"Window", L"Help"};
     // Right side first, so a long app name can give way.
@@ -163,13 +168,15 @@ static void render(Bar& b) {
     put(B_NET, 36 * s);
     if (S.sound) put(B_SOUND, 38 * s);
     if (S.battery) put(B_BATTERY, (S.percent == 100 ? 74 : 66) * s);
+    for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
+    if (!trayIcons(false).empty()) put(B_TRAY, 28 * s);
     for (int i = B_LOGO; i <= B_HELP; i++) {
         float w = i == B_LOGO ? 34 * s : textWidth(label[i], i == B_APP ? F_BOLD : F_TEXT, px) + 20 * s;
         if (x + w > rx) break;
         b.at[i] = G::RectF(x, 0, w, H);
         x += w;
     }
-    for (int i = 0; i < B_COUNT; i++) {
+    for (int i = 0; i < (int)b.at.size(); i++) {
         G::RectF r = b.at[i];
         if (r.Width <= 0) continue;
         if (i == b.open || i == b.hot) {
@@ -182,6 +189,7 @@ static void render(Bar& b) {
         if (i == B_LOGO) logo(*g, r.X + r.Width / 2, mid, 14.5f * s, c);
         else if (i <= B_HELP) drawText(*g, label[i], i == B_APP ? F_BOLD : F_TEXT, px, c, r, G::StringAlignmentCenter);
         else if (i == B_CLOCK) drawText(*g, S.clock, F_TEXT, px, c, r, G::StringAlignmentCenter);
+        else if (i >= B_COUNT) drawSmallIcon(*g, b.icons[i - B_COUNT].image, G::RectF(r.X + (r.Width - 16 * s) / 2, mid - 8 * s, 16 * s, 16 * s), c);
         else icon(*g, i, r, mid, s, c);
     }
     g.reset();
@@ -309,6 +317,19 @@ static vector<MenuItem> menuFor(int id) {
         v.push_back(key(L"Help for This App", L"F1", {VK_F1}, has));
         v.push_back(act(L"Windows Help", [] { openUri(L"ms-contact-support:"); }));
         break;
+    case B_TRAY:
+        for (auto& t : trayIcons(false)) {
+            MenuItem m;
+            m.text = t.label();
+            if (lower(m.text).find(lower(t.app)) == wstring::npos) m.key = t.app;
+            m.image = t.image;
+            m.click = [t](bool right) { trayClick(t, right); };
+            v.push_back(m);
+        }
+        if (v.empty()) break;
+        v.push_back(menuSep());
+        v.push_back(act(L"Choose Icons for the Menu Bar\u2026", [] { openUri(L"ms-settings:taskbar"); }));
+        break;
     }
     (void)A;
     return v;
@@ -329,16 +350,23 @@ template <class F> static bool withVolume(F f) {
 }
 
 // ---------- Window ----------
+static bool hasMenu(int id) { return (id >= B_LOGO && id <= B_HELP) || id == B_TRAY; }
 static void openFor(Bar& b, int id) {
     G::RectF r = b.at[id];
     POINT a{b.mr.left + (LONG)r.X, b.mr.top + b.h + (LONG)(1 * b.s)};
     Bar* pb = &b;
-    openMenu(menuFor(id), a, MENU_BELOW, [pb] {
+    auto items = menuFor(id);
+    if (items.empty()) return;
+    openMenu(items, a, MENU_BELOW, [pb] {
         for (auto& x : bars) if (x.get() == pb) { pb->open = -1; render(*pb); }
     });
     b.open = id;
     b.hot = -1;
     render(b);
+}
+static void iconClicked(Bar& b, int i, bool right) {
+    TrayIcon t = b.icons[i - B_COUNT]; // a copy: the click can change the list
+    trayClick(t, right);
 }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     Bar* b = nullptr;
@@ -346,7 +374,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (!b) return DefWindowProcW(h, m, w, l);
     auto hit = [&](LPARAM lp) {
         float x = (float)GET_X_LPARAM(lp);
-        for (int i = 0; i < B_COUNT; i++) if (b->at[i].Width > 0 && x >= b->at[i].X && x < b->at[i].GetRight()) return i;
+        for (int i = 0; i < (int)b->at.size(); i++) if (b->at[i].Width > 0 && x >= b->at[i].X && x < b->at[i].GetRight()) return i;
         return -1;
     };
     switch (m) {
@@ -355,7 +383,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, h, 0};
         TrackMouseEvent(&t);
         int i = hit(l);
-        if (b->open >= 0 && i >= 0 && i <= B_HELP && i != b->open) openFor(*b, i); // slide between open menus
+        if (b->open >= 0 && hasMenu(i) && i != b->open) openFor(*b, i); // slide between open menus
         else if (i != b->hot) { b->hot = i; render(*b); }
         return 0;
     }
@@ -363,7 +391,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN: {
         int i = hit(l), was = b->open;
         closeMenu();
-        if (i >= 0 && i <= B_HELP && i != was) openFor(*b, i);
+        if (hasMenu(i) && i != was) openFor(*b, i);
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -371,6 +399,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (i == B_BATTERY || i == B_NET || i == B_SOUND || i == B_CONTROL) sendKeys({VK_LWIN, 'A'});
         else if (i == B_SEARCH) sendKeys({VK_LWIN, 'S'});
         else if (i == B_CLOCK) sendKeys({VK_LWIN, 'N'});
+        else if (i >= B_COUNT) iconClicked(*b, i, false);
         return 0;
     }
     case WM_RBUTTONUP: {
@@ -379,6 +408,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (i == B_NET) openUri(L"ms-settings:network");
         else if (i == B_BATTERY) openUri(L"ms-settings:powersleep");
         else if (i == B_CLOCK) openUri(L"ms-settings:dateandtime");
+        else if (i >= B_COUNT) iconClicked(*b, i, true);
         return 0;
     }
     case WM_MOUSEWHEEL: {
@@ -458,6 +488,41 @@ void barsForeground(HWND h) {
     static wstring shown;
     if (shown != sApp) { shown = sApp; }
     renderAll();
+}
+
+// ---------- Other programs' icons ----------
+void barsTray() {
+    for (auto& b : bars) {
+        if (b->open != B_TRAY) continue;
+        auto v = menuFor(B_TRAY);
+        if (v.empty()) closeMenu(); else updateMenu(v);
+        break;
+    }
+    // Icons behind the arrow can change many times a second; only redraw for what the bar itself shows.
+    static vector<std::shared_ptr<G::Bitmap>> shown;
+    static bool arrow = false;
+    vector<std::shared_ptr<G::Bitmap>> now;
+    for (auto& t : trayIcons(true)) now.push_back(t.image.bmp);
+    bool more = !trayIcons(false).empty();
+    if (now == shown && more == arrow) return;
+    shown = now;
+    arrow = more;
+    renderAll();
+}
+bool barsTrayRect(const TrayIcon& t, RECT& r) {
+    POINT p;
+    GetCursorPos(&p);
+    HMONITOR m = MonitorFromPoint(p, MONITOR_DEFAULTTOPRIMARY); // the bar that was just clicked
+    for (auto& b : bars) {
+        if (b->mon != m || b->at.empty()) continue;
+        G::RectF q = b->at[B_TRAY];
+        for (size_t i = 0; i < b->icons.size(); i++)
+            if (b->icons[i].hwnd == t.hwnd && b->icons[i].uid == t.uid && b->icons[i].guid == t.guid) q = b->at[B_COUNT + i];
+        if (q.Width <= 0) return false;
+        r = {b->mr.left + (LONG)q.X, b->mr.top, b->mr.left + (LONG)q.GetRight(), b->mr.top + b->h};
+        return true;
+    }
+    return false;
 }
 
 static Net network() {

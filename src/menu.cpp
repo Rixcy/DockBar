@@ -7,8 +7,10 @@ static struct Menu {
     vector<G::RectF> rects;
     std::function<void()> onClose;
     Surface surf;
-    float s = 1;
+    float s = 1, wide = 0, indent = 0;
     int hot = -1, x = 0, y = 0, margin = 0;
+    POINT anchor{};
+    MenuPlace place = MENU_BELOW;
     bool wasDown = false, armed = false;
     HWND fg = nullptr;
 } M;
@@ -69,8 +71,9 @@ static void render() {
             G::PointF q[3] = {{cx, cy}, {cx + 3 * s, cy + 3.4f * s}, {cx + 8 * s, cy - 4 * s}};
             g->DrawLines(&pen, q, 3);
         }
+        drawSmallIcon(*g, it.image, G::RectF(r.X + 9 * s, r.Y + (r.Height - 16 * s) / 2, 16 * s, 16 * s), c);
         float kw = trailingWidth(it, s);
-        drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + 20 * s, r.Y, r.Width - 30 * s - kw, r.Height));
+        drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + M.indent, r.Y, r.Width - M.indent - 10 * s - kw, r.Height));
         if (it.preview) it.preview(*g, r);
         else if (kw) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
                          G::RectF(r.GetRight() - 10 * s - kw, r.Y, kw, r.Height), G::StringAlignmentFar);
@@ -103,6 +106,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         int i = hit(l);
         // A right-click that opened the menu must not also pick what appeared under the pointer.
         if (i < 0 || !M.items[i].enabled || !M.armed) return 0;
+        if (auto click = M.items[i].click) { // stays open for a double click; closes when the program comes to the front
+            if (m == WM_RBUTTONUP) closeMenu();
+            click(m == WM_RBUTTONUP);
+            return 0;
+        }
         auto fn = M.items[i].fn;
         closeMenu();
         if (fn) fn();
@@ -112,50 +120,70 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 
-void openMenu(vector<MenuItem> items, POINT a, MenuPlace place, std::function<void()> onClose) {
-    closeMenu();
-    if (items.empty()) return;
-    HMONITOR mon = MonitorFromPoint(a, MONITOR_DEFAULTTONEAREST);
-    RECT mr = monInfo(mon).rcMonitor;
-    float s = M.s = dpiScale(mon);
-    float wide = 120 * s;
-    for (auto& it : items)
+// Sizes and places the menu for its items.
+static void layout() {
+    RECT mr = monInfo(MonitorFromPoint(M.anchor, MONITOR_DEFAULTTONEAREST)).rcMonitor;
+    float s = M.s, wide = 120 * s;
+    M.indent = 20 * s;
+    for (auto& it : M.items) if (it.image.bmp) M.indent = 34 * s;
+    for (auto& it : M.items)
         if (!it.sep) wide = max(wide, textWidth(it.text, F_TEXT, 13 * s) + trailingWidth(it, s) + (it.key.empty() ? 0 : 22 * s));
-    wide = min(wide + 44 * s, 420 * s);
+    // Never narrower than before, so an open menu does not twitch as its text changes.
+    wide = M.wide = max(M.wide, min(wide + 24 * s + M.indent, 420 * s));
     M.margin = (int)(16 * s);
     float pad = 5 * s, y = M.margin + pad;
     M.rects.clear();
-    for (auto& it : items) {
-        float rh = (it.sep ? 11 : 24) * s;
+    for (auto& it : M.items) {
+        float rh = (it.sep ? 11 : it.image.bmp ? 28 : 24) * s;
         M.rects.push_back(G::RectF(M.margin + pad, y, wide - 2 * pad, rh));
         y += rh;
     }
     int W = (int)(wide + 2 * M.margin + .5f), H = (int)(y + pad + M.margin + .5f);
-    M.items = std::move(items);
-    M.onClose = onClose;
-    M.hot = -1;
-    M.armed = false;
     int cw = W - 2 * M.margin, ch = H - 2 * M.margin, gap = (int)(4 * s);
-    int x = place == MENU_BELOW ? a.x : a.x - cw / 2, ty = place == MENU_BELOW ? a.y : a.y - ch;
+    int x = M.place == MENU_BELOW ? M.anchor.x : M.anchor.x - cw / 2, ty = M.place == MENU_BELOW ? M.anchor.y : M.anchor.y - ch;
     x = min(max(x, (int)mr.left + gap), (int)mr.right - cw - gap);
     ty = min(max(ty, (int)mr.top + gap), (int)mr.bottom - ch - gap);
     M.x = x - M.margin;
     M.y = ty - M.margin;
-    M.hwnd = makeOverlay(L"DockBarMenu", proc, nullptr);
     M.surf.ensure(W, H);
+}
+void openMenu(vector<MenuItem> items, POINT a, MenuPlace place, std::function<void()> onClose) {
+    closeMenu();
+    if (items.empty()) return;
+    M.items = std::move(items);
+    M.anchor = a;
+    M.place = place;
+    M.s = dpiScale(MonitorFromPoint(a, MONITOR_DEFAULTTONEAREST));
+    M.wide = 0;
+    M.onClose = onClose;
+    M.hot = -1;
+    M.armed = false;
+    layout();
+    M.hwnd = makeOverlay(L"DockBarMenu", proc, nullptr);
     M.fg = GetForegroundWindow();
     M.wasDown = true;
     for (int k : {VK_ESCAPE, VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}) GetAsyncKeyState(k); // forget earlier presses
     render();
     ShowWindow(M.hwnd, SW_SHOWNOACTIVATE);
     SetWindowPos(M.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    SetTimer(gCtl, 9, 15, nullptr);
+    SetTimer(gCtl, T_MENU, 15, nullptr);
+}
+void updateMenu(vector<MenuItem> items) {
+    if (!M.hwnd) return;
+    M.items = std::move(items);
+    layout();
+    if (M.hot >= 0) { // a row may have moved under the pointer
+        POINT p;
+        GetCursorPos(&p);
+        M.hot = hit(MAKELPARAM(p.x - M.x, p.y - M.y));
+    }
+    render();
 }
 void closeMenu() {
     if (!M.hwnd) return;
     HWND h = M.hwnd;
     M.hwnd = nullptr;
-    KillTimer(gCtl, 9);
+    KillTimer(gCtl, T_MENU);
     DestroyWindow(h);
     M.surf.release();
     auto cb = M.onClose;

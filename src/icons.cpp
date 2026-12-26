@@ -279,9 +279,9 @@ static Bmp fromHIcon(HICON hi) {
     if (!hi || !GetIconInfo(hi, &ii)) return nullptr;
     BITMAP bm{};
     Bmp out;
-    if (ii.hbmColor && GetObjectW(ii.hbmColor, sizeof bm, &bm) && bm.bmWidth > 0) {
+    if (GetObjectW(ii.hbmColor ? ii.hbmColor : ii.hbmMask, sizeof bm, &bm) && bm.bmWidth > 0) {
         // Drawn over black and over white, the difference gives exact alpha for any icon format.
-        int n = bm.bmWidth, h = bm.bmHeight;
+        int n = bm.bmWidth, h = ii.hbmColor ? bm.bmHeight : bm.bmHeight / 2; // a black-and-white icon stacks its two masks
         Surface s[2];
         for (int k = 0; k < 2; k++) {
             s[k].ensure(n, h);
@@ -300,6 +300,34 @@ static Bmp fromHIcon(HICON hi) {
     if (ii.hbmColor) DeleteObject(ii.hbmColor);
     if (ii.hbmMask) DeleteObject(ii.hbmMask);
     return out;
+}
+SmallIcon smallIcon(HICON hi) {
+    SmallIcon s;
+    s.bmp = fromHIcon(hi);
+    if (!s.bmp) return s;
+    int lo = 255, top = 0, tint = 0;
+    for (DWORD p : pixels(s.bmp.get())) {
+        int a = p >> 24;
+        if (a < 160) continue; // soft edges can be off-colour
+        int r = min<int>((p >> 16 & 255) * 255 / a, 255), g = min<int>((p >> 8 & 255) * 255 / a, 255), b = min<int>((p & 255) * 255 / a, 255);
+        tint = max(tint, max(max(r, g), b) - min(min(r, g), b));
+        lo = min(lo, g);
+        top = max(top, g);
+    }
+    s.mono = tint < 40 && top - lo < 90;
+    return s;
+}
+void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink) {
+    if (!i.bmp) return;
+    G::ImageAttributes ia;
+    ia.SetWrapMode(G::WrapModeTileFlipXY);
+    if (i.mono) {
+        G::ColorMatrix m = {{{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 1, 0},
+                             {ink.GetR() / 255.f, ink.GetG() / 255.f, ink.GetB() / 255.f, 0, 1}}};
+        ia.SetColorMatrix(&m);
+    }
+    g.SetInterpolationMode(G::InterpolationModeHighQualityBicubic);
+    g.DrawImage(i.bmp.get(), r, 0, 0, (float)i.bmp->GetWidth(), (float)i.bmp->GetHeight(), G::UnitPixel, &ia);
 }
 static Bmp shellImage(const wstring& name) {
     IShellItemImageFactory* f = nullptr;

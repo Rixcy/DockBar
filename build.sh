@@ -12,5 +12,6 @@ for f in src/*.cpp; do
 done
 for p in $pids; do wait $p; done
 $CXX -municode -mwindows -static -s -o DockBar.exe "$O"/*.o \
-  -lgdiplus -ldwmapi -lshcore -lwindowscodecs -liphlpapi -lpowrprof -lole32 -loleaut32 -luuid -lshell32 -lversion -lgdi32 -luser32 -ladvapi32
+  -lgdiplus -ldwmapi -lshcore -lwindowscodecs -liphlpapi -lpowrprof -lole32 -loleaut32 -luuid -lshlwapi -lshell32 -lversion -lgdi32 -luser32 -ladvapi32
+# shlwapi comes before shell32: MinGW's shell32 also claims SHLockShared and friends, and Windows then refuses to start the program.
 ls -l DockBar.exe
