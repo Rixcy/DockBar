@@ -115,9 +115,9 @@ static LRESULT CALLBACK onKey(int code, WPARAM w, LPARAM l) {
     return CallNextHookEx(nullptr, code, w, l);
 }
 
-bool macKeysOn() { return sThread.joinable(); }
+bool macKeysOn() { return gOn ? sThread.joinable() : regGet(L"MacKeys", 0) != 0; }
 bool macKeysStart() {
-    if (macKeysOn()) return true;
+    if (sThread.joinable()) return true;
     // Windows drops a keyboard hook that answers slowly, so it must not wait for the drawing on the main thread.
     std::promise<bool> ready;
     auto ok = ready.get_future();
@@ -138,7 +138,7 @@ bool macKeysStart() {
     return false;
 }
 void macKeysStop() {
-    if (!macKeysOn()) return;
+    if (!sThread.joinable()) return;
     PostThreadMessageW(sThreadId, WM_QUIT, 0, 0);
     sThread.join();
 }

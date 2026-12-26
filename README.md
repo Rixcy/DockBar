@@ -101,9 +101,10 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Page | What you can change |
 | --- | --- |
 | Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
-| Appearance | Eight themes, dock and menu bar transparency, and the Windows cursor |
+| Appearance | Eight themes, dock and menu bar transparency |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
+| Cursor & Keyboard | A Mac arrow in three sizes or your own cursor, and [Mac keyboard shortcuts](#mac-keyboard-shortcuts) |
 | General | Update checks, starting with Windows, and a reset |
 
 ### Check for updates
@@ -114,7 +115,8 @@ it to check. If a newer version is available, choose **View Release on GitHub** 
 
 ## Mac keyboard shortcuts
 
-These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt then works like the Command key:
+These are off until you turn them on in Settings, under **Cursor & Keyboard**, or choose **Mac Keyboard Shortcuts** in the
+Apple menu. Alt then works like the Command key:
 
 | Press | What it does |
 | --- | --- |
@@ -130,11 +132,13 @@ you share a keyboard through Deskflow, they pause while another computer has it.
 
 ## Custom cursors
 
-With DockBar on, open **DockBar Settings… → Appearance → Cursor**. Choose **Mac Cursor**, **Large Mac Cursor** or
-**Extra Large Mac Cursor** to change the arrow across Windows. Text, link and resize pointers keep their usual shapes.
+Choose a cursor in Settings, under **Cursor & Keyboard**.
 
-Select **Choose Cursor…** to use a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps a local copy.
-Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
+To use your own, select **Choose Cursor…** and open a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps
+a local copy. Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
+
+**Mac Cursor**, **Large Mac Cursor** and **Extra Large Mac Cursor** change the normal arrow across Windows. Text, link and
+resize pointers keep their usual shapes.
 
 Choose **Windows Cursor** to switch back. Turning DockBar off brings your own cursor back too.
 

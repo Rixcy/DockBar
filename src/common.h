@@ -201,6 +201,7 @@ void menuPoll();                             // closes the menu on outside click
 const wchar_t* cursorName();
 vector<MenuItem> cursorOptions();
 void resetCursor();
+void drawCursorOption(G::Graphics& g, DWORD i, float cx, float cy); // a real-size sample of option i
 void cursorStart();
 void importCursor(const wstring& path);
 bool cursorRestore();
@@ -267,7 +268,7 @@ void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 
 // ---------- mackeys.cpp ----------
-bool macKeysOn();
+bool macKeysOn();                            // while DockBar is off: whether they start with it
 bool macKeysStart();                         // false if Windows refused the keyboard hook
 void macKeysStop();
 

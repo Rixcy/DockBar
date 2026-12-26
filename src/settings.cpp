@@ -3,8 +3,8 @@
 #include <cmath>
 #include <set>
 
-enum Page { P_DOCK, P_LOOK, P_BAR, P_ICONS, P_GENERAL, P_COUNT };
-static const wchar_t* PAGES[P_COUNT] = {L"Dock", L"Appearance", L"Menu Bar", L"Icons", L"General"};
+enum Page { P_DOCK, P_LOOK, P_BAR, P_ICONS, P_INPUT, P_GENERAL, P_COUNT };
+static const wchar_t* PAGES[P_COUNT] = {L"Dock", L"Appearance", L"Menu Bar", L"Icons", L"Cursor & Keyboard", L"General"};
 
 struct Ctl {
     wstring id;
@@ -334,10 +334,6 @@ static void pageLook(Paint& p) {
     p.slider(L"Dock", L"Solid", L"Clear", 0, 100, gP.dockClear, true, [](int v, bool done) { dockLive(!done); gP.dockClear = v; dockLayout(); if (done) apply(); });
     p.slider(L"Menu bar", L"Solid", L"Clear", 0, 100, gP.barClear, true, [](int v, bool done) { gP.barClear = v; barsRestyle(); if (done) apply(); });
     p.end();
-    p.begin();
-    if (gOn) p.button(L"Cursor", L"Change the arrow across Windows", cursorName(), [] { settingsMenu(cursorOptions()); }, true);
-    else p.row(L"Cursor", L"Turn on DockBar to change the arrow across Windows", 44, false);
-    p.end();
 }
 static void item(Paint& p, const wchar_t* t, const wchar_t* sub, int bit) {
     p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(); barsRestyle(); apply(); });
@@ -431,6 +427,34 @@ static void startUpdateCheck() {
         if (!PostMessageW(gCtl, WM_UPDATE_READY, 0, (LPARAM)result)) delete result;
     }, nullptr, nullptr)) W.update = {UpdateStatus::Failed};
 }
+
+static void pageInput(Paint& p) {
+    auto v = cursorOptions();
+    int n = (int)v.size() - 1;
+    p.heading(L"Cursor");
+    p.begin();
+    float cw = n > 4 ? 100 : 124, gapx = (p.w - n * cw) / (n + 1);
+    for (int i = 0; i < n; i++) {
+        wstring name = v[i].text.substr(0, v[i].text.rfind(L' ')); // without "Cursor"
+        G::RectF r(p.x + gapx + i * (cw + gapx), p.y + 16, cw, 78);
+        p.choice(L"cu:" + name, r, name, v[i].checked, [&](G::RectF q) {
+            p.fill(q, 8, p.c.bg);
+            drawCursorOption(p.g, i, q.X + q.Width / 2, q.Y + q.Height / 2);
+        }, v[i].fn);
+    }
+    p.y += 128;
+    p.first = false;
+    p.button(L"Your own cursor", L"A Windows cursor file, .cur or .ani", v[n].text, v[n].fn);
+    p.end();
+    p.note(L"Changes the normal arrow across Windows. Text, link and resize pointers keep their usual shapes. Turning DockBar off brings your usual "
+           L"cursor back.", 2);
+    p.heading(L"Keyboard");
+    p.begin();
+    p.toggle(L"Mac keyboard shortcuts", L"Alt works like the Command key", macKeysOn(), [](bool) { toggleMacKeys(); });
+    p.end();
+    p.note(L"Alt+C copies, Alt+V pastes, Alt+Q quits and Alt+Space opens Spotlight. Alt+Tab stays as it is. The shortcuts don't reach programs that "
+           L"run as administrator.", 2);
+}
 static void pageGeneral(Paint& p) {
     WCHAR exe[2048] = {};
     GetModuleFileNameW(nullptr, exe, 2048);
@@ -471,6 +495,7 @@ static void pageGeneral(Paint& p) {
                         MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
         gP = Prefs();
         resetCursor();
+        if (macKeysOn()) toggleMacKeys();
         rebuild();
         barsStatus();
         apply();
@@ -480,7 +505,7 @@ static void pageGeneral(Paint& p) {
 
 // ---------- The window ----------
 static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on coloured tiles
-    static const DWORD COL[P_COUNT] = {0xFF1F7AF0, 0xFFA35BE0, 0xFF2C2D33, 0xFFF08A24, 0xFF7C818C};
+    static const DWORD COL[P_COUNT] = {0xFF1F7AF0, 0xFFA35BE0, 0xFF2C2D33, 0xFFF08A24, 0xFF14A3A0, 0xFF7C818C};
     p.fill(r, 5.5f, G::Color((G::ARGB)COL[page]));
     G::Color w(255, 255, 255, 255);
     G::SolidBrush b(w);
@@ -490,6 +515,10 @@ static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on c
     else if (page == P_LOOK) { p.g.DrawEllipse(&pen, x + 5, y + 5, 12.f, 12.f); p.g.FillPie(&b, x + 5, y + 5, 12.f, 12.f, -90, 180); }
     else if (page == P_BAR) { p.line(G::RectF(x + 4.5f, y + 5.5f, 13, 11), 2.5f, w, 1.4f); p.fill(G::RectF(x + 5, y + 6, 12, 3.4f), 1, w); }
     else if (page == P_ICONS) for (int i = 0; i < 4; i++) p.fill(G::RectF(x + 5 + i % 2 * 6.5f, y + 5 + i / 2 * 6.5f, 5.5f, 5.5f), 1.6f, w);
+    else if (page == P_INPUT) {
+        G::PointF a[7] = {{x + 7, y + 4.5f}, {x + 7, y + 15.5f}, {x + 9.9f, y + 12.8f}, {x + 12.2f, y + 18}, {x + 14.4f, y + 17}, {x + 12.2f, y + 12}, {x + 16, y + 12}};
+        p.g.FillPolygon(&b, a, 7);
+    }
     else for (int i = 0; i < 2; i++) {
         float ly = y + 8 + i * 6, kx = x + (i ? 8 : 14);
         p.g.DrawLine(&pen, x + 5, ly, x + 17, ly);
@@ -497,7 +526,7 @@ static void glyph(Paint& p, int page, G::RectF r) { // small white pictures on c
     }
 }
 static void paint() {
-    static void (*const PAGE[P_COUNT])(Paint&) = {pageDock, pageLook, pageBar, pageIcons, pageGeneral};
+    static void (*const PAGE[P_COUNT])(Paint&) = {pageDock, pageLook, pageBar, pageIcons, pageInput, pageGeneral};
     auto g = W.surf.gfx();
     Palette c = palette();
     float w = W.surf.w / W.s, h = viewH();
