@@ -44,6 +44,10 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drag the divider** to resize the dock, or the empty glass at either end to move it to another side of the screen.
 - **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
+The dock shows the badge an app sends to its Windows taskbar button, such as Discord's unread count. If DockBar can't
+read the badge image, it shows a red dot. Apps that were already open may send their badge only when the count changes
+or you restart the app.
+
 Launchpad opens the Start menu. Drop files on the Recycle Bin to delete them.
 
 ## The menu bar
@@ -62,10 +66,28 @@ pinned, and each AutoHotkey script has its own pin.
 If an icon is missing, restart its app. A few apps, mostly ones run as administrator, only announce their icon when they
 start. **Show Windows Taskbar for 10 Seconds**, in the Apple menu, always shows them all.
 
-The clock opens notifications, and the icons beside it open search and Quick Settings. Quick Settings and notifications
+The clock opens notifications, and the icons beside it open Spotlight and Quick Settings. Quick Settings and notifications
 appear just below the menu bar. Scroll over the speaker to change the volume.
 
 With several monitors, each one gets a menu bar and you choose which one has the dock.
+
+## Spotlight
+
+Click the magnifying glass on the menu bar, or press **Alt+Space** with [Mac Keyboard Shortcuts](#mac-keyboard-shortcuts)
+on. This takes the place of the usual Alt+Space window menu. **Right-click** the magnifying glass or press **Win+S**
+for Windows Search.
+
+Type part of a name. Try `vsc` for Visual Studio Code, `notpead` for Notepad, `pdf budget` for **Budget 2026.pdf** or
+`volume` for Sound settings. To narrow the results, start with `app:`, `window:`, `file:`, `folder:` or `settings:`.
+
+Use **↑** and **↓** to choose a result. **Enter** opens it or switches to that window. **Ctrl+Enter** shows a file or
+folder in File Explorer. **Esc** closes Spotlight and takes you back to your app.
+
+DockBar searches your pins, open windows, Start menu, Store apps and common settings. It indexes up to 100,000 local
+file and folder names in your user folder, including Desktop, Documents and Downloads. It skips hidden and online-only
+files. It keeps the index in memory, reads no document contents and saves no search history. When you open Spotlight,
+DockBar refreshes the index in the background if Windows reported a name change in a watched folder or the last scan
+was more than 30 seconds ago.
 
 ## Settings
 
@@ -79,9 +101,10 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Page | What you can change |
 | --- | --- |
 | Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
-| Appearance | Eight themes, dock and menu bar transparency, and the Windows cursor |
+| Appearance | Eight themes, dock and menu bar transparency |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
+| Cursor & Keyboard | A Mac arrow in three sizes or your own cursor, and [Mac keyboard shortcuts](#mac-keyboard-shortcuts) |
 | General | Update checks, starting with Windows, and a reset |
 
 ### Check for updates
@@ -92,10 +115,12 @@ it to check. If a newer version is available, choose **View Release on GitHub** 
 
 ## Mac keyboard shortcuts
 
-These are off until you choose **Mac Keyboard Shortcuts** in the Apple menu. Alt then works like the Command key:
+These are off until you turn them on in Settings, under **Cursor & Keyboard**, or choose **Mac Keyboard Shortcuts** in the
+Apple menu. Alt then works like the Command key:
 
 | Press | What it does |
 | --- | --- |
+| Alt+Space | Open or close [Spotlight](#spotlight) |
 | Alt+C, V, X, A, Z, S, F, W, T, N, O, P, L, R, B, I, U | The same shortcut with Ctrl. In a terminal, Alt+C and Alt+V copy and paste. |
 | Alt+Shift+Z, Alt+Shift+S, Alt+Shift+T | Redo, Save As, reopen a closed tab |
 | Alt+Q, Alt+M, Alt+G | Quit, minimise, find next |
@@ -107,11 +132,13 @@ you share a keyboard through Deskflow, they pause while another computer has it.
 
 ## Custom cursors
 
-With DockBar on, open **DockBar Settings… → Appearance → Cursor**. Choose **Mac Cursor**, **Large Mac Cursor** or
-**Extra Large Mac Cursor** to change the arrow across Windows. Text, link and resize pointers keep their usual shapes.
+Choose a cursor in Settings, under **Cursor & Keyboard**.
 
-Select **Choose Cursor…** to use a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps a local copy.
-Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
+To use your own, select **Choose Cursor…** and open a Windows cursor (`.cur`) or animated cursor (`.ani`). DockBar keeps
+a local copy. Choose **Custom Cursor** to use it again after switching styles, or **Choose Cursor…** to replace it.
+
+**Mac Cursor**, **Large Mac Cursor** and **Extra Large Mac Cursor** change the normal arrow across Windows. Text, link and
+resize pointers keep their usual shapes.
 
 Choose **Windows Cursor** to switch back. Turning DockBar off brings your own cursor back too.
 
@@ -132,7 +159,12 @@ sudo apt install g++-mingw-w64-x86-64-posix
 That makes `DockBar.exe`. Run it with `--portable` to try it without installing.
 
 The scripts in `tests` check a build. Run them on Windows, except `tests/run.sh`, which checks the Mac keyboard shortcuts
-under Wine.
+and Spotlight under Wine.
+
+You can also run `RUNNER=wine tests/menubar.sh` and `RUNNER=wine tests/badges.sh` after building. The badge test
+tries `SetOverlayIcon` first. If Wine reports success without sending the badge, the test prints a skip for API delivery
+and runs the same checks with direct taskband messages. Use `--api` to require API delivery or `--messages` to test
+the messages alone. Windows requires API delivery by default.
 
 The program is in `src`, the icon, wallpaper and fonts are in `assets`, and the website is in `docs`.
 

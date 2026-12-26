@@ -32,7 +32,8 @@ enum {
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
     WM_FILE_PICKED,             // lParam = FilePick*, from the file picker's thread
-    WM_UPDATE_READY             // lParam = UpdateResult*
+    WM_UPDATE_READY,           // lParam = UpdateResult*
+    WM_SPOTLIGHT                // Alt+Space, posted by the keyboard thread
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
@@ -148,8 +149,8 @@ struct SmallIcon {
     std::shared_ptr<G::Bitmap> bmp;
     bool mono = false;      // one flat grey, white or black: drawn in the text colour so it always shows up
 };
-SmallIcon smallIcon(HICON h);
-void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink);
+SmallIcon smallIcon(HICON h, bool tintMono = true);
+void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha = 1);
 
 // ---------- apps.cpp ----------
 struct Ident { wstring aumid, exe; };
@@ -200,6 +201,7 @@ void menuPoll();                             // closes the menu on outside click
 const wchar_t* cursorName();
 vector<MenuItem> cursorOptions();
 void resetCursor();
+void drawCursorOption(G::Graphics& g, DWORD i, float cx, float cy); // a real-size sample of option i
 void cursorStart();
 void importCursor(const wstring& path);
 bool cursorRestore();
@@ -246,6 +248,7 @@ void dockCreate();
 void dockDestroy();
 void dockLayout();                           // monitor, DPI, theme or wallpaper changed
 void dockRefreshApps();
+void dockOverlay(HWND window, HICON icon);    // null clears this window's taskbar badge
 bool dockTick(double dt);                    // one animation frame; true while it needs more
 void dockPoll();
 void dockSetHidden(bool hidden);
@@ -265,9 +268,14 @@ void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
 
 // ---------- mackeys.cpp ----------
-bool macKeysOn();
+bool macKeysOn();                            // while DockBar is off: whether they start with it
 bool macKeysStart();                         // false if Windows refused the keyboard hook
 void macKeysStop();
+
+// ---------- spotlight.cpp ----------
+void toggleSpotlight();
+void closeSpotlight();
+void spotlightRefresh();                     // an icon has arrived
 
 // ---------- flyout.cpp ----------
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar

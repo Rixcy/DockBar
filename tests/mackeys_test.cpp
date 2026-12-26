@@ -13,7 +13,7 @@ static string name(WPARAM k) {
     switch (k) {
     case VK_LEFT: return "Left"; case VK_RIGHT: return "Right"; case VK_UP: return "Up"; case VK_DOWN: return "Down";
     case VK_HOME: return "Home"; case VK_END: return "End"; case VK_BACK: return "Backspace"; case VK_TAB: return "Tab";
-    case VK_F3: return "F3"; case VK_F4: return "F4";
+    case VK_F3: return "F3"; case VK_F4: return "F4"; case VK_SPACE: return "Space";
     }
     return string(1, (char)k);
 }
@@ -25,7 +25,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (GetKeyState(VK_MENU) < 0) s += "Alt+";
         if (GetKeyState(VK_SHIFT) < 0) s += "Shift+";
         got.push_back(s + name(w));
-        if (w == VK_F4 || w == VK_TAB) return 0;
+        if (w == VK_F4 || w == VK_TAB || w == VK_SPACE) return 0;
     }
     // Letting go of a lone Alt opens the menu bar. With a letter it is only Windows looking for an underlined menu name.
     if (m == WM_SYSCOMMAND && (w & 0xFFF0) == SC_KEYMENU) { if (!l) got.push_back("MENU"); return 0; }
@@ -96,8 +96,79 @@ static void toggle() { // logo menu > Mac Keyboard Shortcuts, at 100% scale
     got.clear();
 }
 
+// Both starting DockBar in a fresh Wine prefix and indexing the first results take a variable amount of time.
+template<class F> static bool expect(const char* what, F test, int timeout = 3000) {
+    checks++;
+    ULONGLONG end = GetTickCount64() + timeout;
+    do {
+        pump(20);
+        if (test()) { printf("ok    %s\n", what); return true; }
+    } while (GetTickCount64() < end);
+    failures++;
+    printf("FAIL  %s\n", what);
+    return false;
+}
+static void spotlight(HWND app) {
+    const WORD A = VK_LMENU;
+    HWND target = window(L"Paper Crane Budget");
+    SetForegroundWindow(app); pump(100); got.clear();
+    std::wstring path = std::wstring(_wgetenv(L"USERPROFILE")) + L"\\Caf\u00e9 budget.pdf";
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, 0, nullptr);
+    if (file == INVALID_HANDLE_VALUE) { puts("FAIL  could not create the sample PDF"); failures++; return; }
+    CloseHandle(file);
+
+    auto panel = [] { return FindWindowW(L"DockBarSpotlight", nullptr); };
+    key(A, false); key(VK_SPACE, false); key(VK_SPACE, false); key(VK_SPACE, true); key(A, true);
+    check("Alt+Space held down", "");
+    if (expect("Spotlight opened once", [&] { return panel() && GetForegroundWindow() == panel(); })) {
+        HWND edit = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
+        HWND list = FindWindowExW(panel(), nullptr, L"ListBox", nullptr);
+        auto first = [&](const wchar_t* name) {
+            WCHAR text[1024] = {};
+            return SendMessageW(list, LB_GETTEXT, 0, (LPARAM)text) > 0 && !wcscmp(text, name);
+        };
+        for (char c : string("NOTPEAD")) press({(WORD)c});
+        expect("Transposed letters find Notepad first", [&] { return first(L"Notepad"); });
+        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"file:pdf cafe");
+        expect("Reordered terms and accents find the PDF", [&] { return first(L"Caf\u00e9 budget.pdf"); });
+        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"app:cafe");
+        expect("App filter excludes files", [&] { return SendMessageW(list, LB_GETCOUNT, 0, 0) == 0; });
+        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"settings:volume");
+        expect("Volume finds Sound settings", [&] { return first(L"Sound"); });
+        SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"budget");
+        expect("Window and file both match", [&] { return first(L"Paper Crane Budget") && SendMessageW(list, LB_GETCOUNT, 0, 0) == 2; });
+        press({VK_DOWN});
+        expect("Down selects the next match", [&] { return SendMessageW(list, LB_GETCURSEL, 0, 0) == 1; });
+        press({VK_ESCAPE});
+        expect("Esc returns focus", [&] { return !panel() && GetForegroundWindow() == app; });
+        std::wstring renamed = std::wstring(_wgetenv(L"USERPROFILE")) + L"\\Caf\u00e9 spring.pdf";
+        if (MoveFileW(path.c_str(), renamed.c_str())) path = renamed;
+        else { puts("FAIL  could not rename the sample PDF"); failures++; }
+        press({A, VK_SPACE});
+        if (expect("Spotlight reopens", [&] { return panel() && GetForegroundWindow() == panel(); })) {
+            list = FindWindowExW(panel(), nullptr, L"ListBox", nullptr);
+            edit = FindWindowExW(panel(), nullptr, L"Edit", nullptr);
+            SendMessageW(edit, WM_SETTEXT, 0, (LPARAM)L"file:pdf cafe");
+            expect("Renamed file appears on reopen", [&] { return first(L"Caf\u00e9 spring.pdf"); });
+            press({A, VK_SPACE});
+            expect("Alt+Space closes Spotlight", [&] { return !panel() && GetForegroundWindow() == app; });
+            press({A, VK_SPACE});
+            expect("Alt+Space opens it again", [&] { return panel() && GetForegroundWindow() == panel(); });
+            for (char c : string("PCB")) press({(WORD)c});
+            press({VK_RETURN});
+            expect("Initials and Enter switch windows", [&] { return !panel() && GetForegroundWindow() == target; });
+        }
+    }
+    DeleteFileW(path.c_str());
+    DestroyWindow(target); SetForegroundWindow(app); pump(100); got.clear();
+}
+
 int main(int argc, char** argv) {
     if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) { puts("This test types keys, so it only runs under Wine."); return 2; }
+    if (!expect("DockBar has drawn its first frame", [] {
+        RECT r;
+        return GetWindowRect(FindWindowW(L"DockBarDock", nullptr), &r) && r.right - r.left > 1;
+    }, 30000)) return 1;
     const WORD A = VK_LMENU, S = VK_LSHIFT, C = VK_LCONTROL;
     HWND app = window(L"PlainApp");
     if (GetForegroundWindow() != app) { puts("FAIL  the test window is not in front"); return 1; }
@@ -105,6 +176,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && string(argv[1]) == "off") {
         press({A, 'C'}); check("Alt+C", "Alt+C");
         press({A, VK_LEFT}); check("Alt+Left", "Alt+Left");
+        press({A, VK_SPACE}); check("Alt+Space", "Alt+Space");
         press({A}); check("Alt alone", "MENU");
         toggle();
         press({A, 'C'}); check("Turned on in the menu: Alt+C", "Ctrl+C");
@@ -143,6 +215,8 @@ int main(int argc, char** argv) {
     press({C, 'C'}); check("Ctrl+C", "Ctrl+C");
     press({C, A, 'C'}); check("Ctrl+Alt+C (also AltGr)", "Ctrl+Alt+C");
     press({A, S, 'C'}); check("Alt+Shift+C", "Alt+Shift+C");
+    press({C, A, VK_SPACE}); check("Ctrl+Alt+Space", "Ctrl+Alt+Space");
+    press({A, S, VK_SPACE}); check("Alt+Shift+Space", "Alt+Shift+Space");
     press({A, 'K'}); check("Alt+K", "Alt+K");
     press({A, VK_TAB}); check("Alt+Tab", "Alt+Tab");
     key(A, false); key(VK_LEFT, false, true); key(VK_LEFT, true, true); key(A, true);
@@ -152,8 +226,10 @@ int main(int argc, char** argv) {
     press({A, 'C'}); check("Deskflow idle: Alt+C", "Ctrl+C");
     ShowWindow(desk, SW_SHOWNOACTIVATE); SetForegroundWindow(app); pump(200); got.clear();
     press({A, 'C'}); check("Deskflow on another PC: Alt+C", "Alt+C");
+    press({A, VK_SPACE}); check("Deskflow on another PC: Alt+Space", "Alt+Space");
     DestroyWindow(desk); SetForegroundWindow(app); pump(200); got.clear();
 
+    spotlight(app);
     press({A, 'M'}); pump(400);
     check("Alt+M", "");
     checks++;

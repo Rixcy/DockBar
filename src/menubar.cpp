@@ -60,12 +60,16 @@ static void logo(G::Graphics& g, float cx, float cy, float h, G::Color c) {
     p.AddBeziers(leaf, ARRAYSIZE(leaf));
     p.CloseFigure();
     G::Matrix m;
-    m.Translate(cx, cy);
+    // Use integer pixel centres and apply the half-pixel offset here. Wine ignores PixelOffsetModeHalf for filled paths.
+    m.Translate(cx - .5f, cy - .5f);
     m.Scale(h / 24, h / 24);
     m.Translate(-12, -14.12f);
     p.Transform(&m);
     G::SolidBrush b(c);
+    auto offset = g.GetPixelOffsetMode();
+    g.SetPixelOffsetMode(G::PixelOffsetModeNone);
     g.FillPath(&b, &p);
+    g.SetPixelOffsetMode(offset);
 }
 static G::Color fade(G::Color c, int a) { return G::Color((BYTE)a, c.GetR(), c.GetG(), c.GetB()); }
 
@@ -393,22 +397,25 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN: {
         int i = hit(l), was = b->open;
         closeMenu();
+        if (i != B_SEARCH) closeSpotlight();
         if (hasMenu(i) && i != was) openFor(*b, i);
         return 0;
     }
     case WM_LBUTTONUP: {
         int i = hit(l);
         if (i == B_BATTERY || i == B_NET || i == B_SOUND || i == B_CONTROL) sendKeys({VK_LWIN, 'A'});
-        else if (i == B_SEARCH) sendKeys({VK_LWIN, 'S'});
+        else if (i == B_SEARCH) toggleSpotlight();
         else if (i == B_CLOCK) sendKeys({VK_LWIN, 'N'});
         else if (i >= B_COUNT) iconClicked(*b, i, false);
         return 0;
     }
     case WM_RBUTTONUP: {
         int i = hit(l);
+        closeSpotlight();
         if (i == B_SOUND) openUri(L"ms-settings:sound");
         else if (i == B_NET) openUri(L"ms-settings:network");
         else if (i == B_BATTERY) openUri(L"ms-settings:powersleep");
+        else if (i == B_SEARCH) sendKeys({VK_LWIN, 'S'});
         else if (i == B_CLOCK) openUri(L"ms-settings:dateandtime");
         else if (i >= B_COUNT) iconClicked(*b, i, true);
         return 0;

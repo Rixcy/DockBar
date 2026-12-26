@@ -411,37 +411,41 @@ static Bmp fromHBitmap(HBITMAP hb) {
     stripShellFrame(v, w, h);
     return fromPixels(v, w, h);
 }
-static Bmp fromHIcon(HICON hi) {
+static Bmp fromHIcon(HICON hi, int limit = 0) {
     ICONINFO ii{};
     if (!hi || !GetIconInfo(hi, &ii)) return nullptr;
     BITMAP bm{};
-    Bmp out;
-    if (GetObjectW(ii.hbmColor ? ii.hbmColor : ii.hbmMask, sizeof bm, &bm) && bm.bmWidth > 0) {
-        // Drawn over black and over white, the difference gives exact alpha for any icon format.
-        int n = bm.bmWidth, h = ii.hbmColor ? bm.bmHeight : bm.bmHeight / 2; // a black-and-white icon stacks its two masks
-        Surface s[2];
-        for (int k = 0; k < 2; k++) {
-            s[k].ensure(n, h);
-            memset(s[k].bits, k ? 255 : 0, (size_t)n * h * 4);
-            DrawIconEx(s[k].dc, 0, 0, hi, n, h, 0, nullptr, DI_NORMAL);
-        }
-        GdiFlush();
-        vector<DWORD> v((size_t)n * h);
-        for (size_t i = 0; i < v.size(); i++) {
-            BYTE *k = s[0].bits + i * 4, *w = s[1].bits + i * 4;
-            int a = 255 - max(max(w[0] - k[0], w[1] - k[1]), max(w[2] - k[2], 0));
-            v[i] = (DWORD)a << 24 | min<int>(k[2], a) << 16 | min<int>(k[1], a) << 8 | min<int>(k[0], a);
-        }
-        out = fromPixels(v, n, h);
-    }
+    GetObjectW(ii.hbmColor ? ii.hbmColor : ii.hbmMask, sizeof bm, &bm);
+    int n = bm.bmWidth, h = ii.hbmColor ? bm.bmHeight : bm.bmHeight / 2; // a black-and-white icon stacks its two masks
     if (ii.hbmColor) DeleteObject(ii.hbmColor);
     if (ii.hbmMask) DeleteObject(ii.hbmMask);
-    return out;
+    if (n <= 0 || h <= 0) return nullptr;
+    if (limit && max(n, h) > limit) { // bound both temporary surfaces even for oversized tray artwork
+        int side = max(n, h);
+        n = max(1, MulDiv(n, limit, side));
+        h = max(1, MulDiv(h, limit, side));
+    }
+    // Drawn over black and over white, the difference gives exact alpha for any icon format.
+    Surface s[2];
+    for (int k = 0; k < 2; k++) {
+        s[k].ensure(n, h);
+        if (!s[k].bits) return nullptr;
+        memset(s[k].bits, k ? 255 : 0, (size_t)n * h * 4);
+        if (!DrawIconEx(s[k].dc, 0, 0, hi, n, h, 0, nullptr, DI_NORMAL)) return nullptr;
+    }
+    GdiFlush();
+    vector<DWORD> v((size_t)n * h);
+    for (size_t i = 0; i < v.size(); i++) {
+        BYTE *k = s[0].bits + i * 4, *w = s[1].bits + i * 4;
+        int a = 255 - max(max(w[0] - k[0], w[1] - k[1]), max(w[2] - k[2], 0));
+        v[i] = (DWORD)a << 24 | min<int>(k[2], a) << 16 | min<int>(k[1], a) << 8 | min<int>(k[0], a);
+    }
+    return fromPixels(v, n, h);
 }
-SmallIcon smallIcon(HICON hi) {
+SmallIcon smallIcon(HICON hi, bool tintMono) {
     SmallIcon s;
-    s.bmp = fromHIcon(hi);
-    if (!s.bmp) return s;
+    s.bmp = fromHIcon(hi, 256);
+    if (!s.bmp || !tintMono) return s;
     int lo = 255, top = 0, tint = 0;
     for (DWORD p : pixels(s.bmp.get())) {
         int a = p >> 24;
@@ -454,13 +458,16 @@ SmallIcon smallIcon(HICON hi) {
     s.mono = tint < 40 && top - lo < 90;
     return s;
 }
-void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink) {
+void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha) {
     if (!i.bmp) return;
     G::ImageAttributes ia;
     ia.SetWrapMode(G::WrapModeTileFlipXY);
     if (i.mono) {
-        G::ColorMatrix m = {{{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 1, 0},
+        G::ColorMatrix m = {{{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, alpha, 0},
                              {ink.GetR() / 255.f, ink.GetG() / 255.f, ink.GetB() / 255.f, 0, 1}}};
+        ia.SetColorMatrix(&m);
+    } else if (alpha < 1) {
+        G::ColorMatrix m = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, alpha, 0}, {0, 0, 0, 0, 1}}};
         ia.SetColorMatrix(&m);
     }
     g.SetInterpolationMode(G::InterpolationModeHighQualityBicubic);
@@ -538,7 +545,12 @@ void initIcons() {
                 r = sQueue.front();
                 sQueue.pop_front();
             }
-            IconPtr i = loadIcon(r);
+            // Spotlight indexes shortcut names. Resolve only visible shortcuts, so they use the app's dock artwork.
+            Pin p;
+            IconPtr i;
+            if (r.exe.size() > 4 && ieq(r.exe.substr(r.exe.size() - 4), L".lnk") && pinFromFile(r.exe, p))
+                i = loadIcon({p.key(), p.aumid, p.exe, p.iconPath, p.iconIdx, r.style});
+            else i = loadIcon(r);
             if (r.style == ICONS_MONO) i = toMono(i);
             auto* res = new IconResult{r.key, r.style, r.gen, i};
             if (!PostMessageW(gCtl, WM_ICON_READY, 0, (LPARAM)res)) delete res;
