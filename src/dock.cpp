@@ -2,6 +2,8 @@
 // code serves the bottom, left and right edges.
 #include "common.h"
 #include "dock_motion.h"
+#include <future>
+#include <thread>
 
 enum Kind { K_APP, K_SEP, K_DIVIDER, K_TRASH }; // K_SEP is the user's own; the divider before the bin is always there
 struct Item {
@@ -40,6 +42,8 @@ static struct Dock {
     int x = 0, y = 0;           // window position on screen
     Surface surf;
     vector<ItemPtr> items;
+    vector<ExplorerFolder> favorites;
+    std::future<vector<ExplorerFolder>> pendingFolders;
     std::map<wstring, size_t> runningOrder;
     vector<Overlay> overlays;   // most recently set first, independent of window focus
     Backdrop backdrop;          // shared with the preview panel
@@ -726,7 +730,29 @@ static void addSeparator(const ItemPtr& after) {
     wake();
 }
 void dockAddSeparator() { if (D.hwnd) addSeparator(nullptr); }
+
+// Read ahead on startup and on button down. A slow shell extension or offline share must
+// neither stall the dock nor move a row under the pointer after the menu has opened.
+static void collectFolders() {
+    if (D.pendingFolders.valid() && D.pendingFolders.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+        D.favorites = D.pendingFolders.get();
+}
+static void refreshFolders() {
+    collectFolders();
+    if (D.pendingFolders.valid()) return;
+    std::packaged_task<vector<ExplorerFolder>()> read([] {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return vector<ExplorerFolder>{};
+        auto folders = quickAccessFolders();
+        CoUninitialize();
+        return folders;
+    });
+    D.pendingFolders = read.get_future();
+    std::thread(std::move(read)).detach();
+}
+
 static void contextMenu(const ItemPtr& i) {
+    G::PointF q = at(i ? i->x + i->w / 2 : D.mouse, iconBase() + maxSize() + 6 * D.s);
+    POINT a{D.x + (LONG)q.X, D.y + (LONG)q.Y};
     vector<MenuItem> v;
     if (!i || i->line()) {
         v.push_back(mi(L"Add Separator", [i] { addSeparator(i); }));
@@ -739,16 +765,49 @@ static void contextMenu(const ItemPtr& i) {
         v.push_back(menuSep());
         v.push_back(mi(L"Empty Recycle Bin\u2026", [] { SHEmptyRecycleBinW(gCtl, nullptr, 0); }, false, D.trashFull)); // Windows asks first
     } else {
-        for (HWND h : i->wins) {
+        bool explorer = i->pin.explorer();
+        int windows = min(15, (int)i->wins.size());
+        if (explorer) {
+            collectFolders();
+            v.push_back(mi(L"New File Explorer Window", [i] { openNew(i); }));
+            v.push_back(menuSep());
+            vector<ExplorerFolder> folders;
+            auto add = [&](const wstring& name, const wstring& path) {
+                if (path.empty()) return;
+                for (auto& f : folders) if (ieq(f.path, path)) return;
+                folders.push_back({name, path});
+            };
+            add(L"Desktop", knownFolder(FOLDERID_Desktop, KF_FLAG_DONT_VERIFY));
+            add(L"Downloads", knownFolder(FOLDERID_Downloads, KF_FLAG_DONT_VERIFY));
+            add(L"Documents", knownFolder(FOLDERID_Documents, KF_FLAG_DONT_VERIFY));
+            for (auto& f : D.favorites) add(f.name, f.path);
+            if (D.favorites.empty()) {
+                add(L"Pictures", knownFolder(FOLDERID_Pictures, KF_FLAG_DONT_VERIFY));
+                add(L"Music", knownFolder(FOLDERID_Music, KF_FLAG_DONT_VERIFY));
+                add(L"Videos", knownFolder(FOLDERID_Videos, KF_FLAG_DONT_VERIFY));
+            }
+            // Fit between the menu bar and dock. Reserve the commands, separators and padding (menu.cpp).
+            int height = (vertical() ? D.mr.bottom : a.y - barHeight(D.mon)) - D.mr.top;
+            int rows = max(4, (int)((height / D.s - 4 * 11 - 18) / 24) - 4);
+            windows = min(windows, rows - 4);
+            int limit = min(15, rows - windows);
+            bool more = (int)folders.size() > limit;
+            if (more) folders.resize(limit - 1);
+            for (auto& f : folders)
+                v.push_back(mi(f.name, [path = f.path] { openUri(L"explorer.exe", (L"\"" + path + L"\"").c_str()); }));
+            if (more) v.push_back(mi(L"More in Quick access\u2026", [] { openUri(QUICK_ACCESS); }));
+            if (!folders.empty()) v.push_back(menuSep());
+        }
+        for (int n = 0; n < windows; ++n) {
+            HWND h = i->wins[n];
             WCHAR t[200] = {};
             GetWindowTextW(h, t, 200);
             wstring s = t;
             if (s.size() > 48) s = s.substr(0, 47) + L"\u2026";
             v.push_back(mi(s, [h] { activateWindow(h); }, GetForegroundWindow() == h));
-            if (v.size() >= 15) break;
         }
-        if (!v.empty()) v.push_back(menuSep());
-        v.push_back(mi(i->wins.empty() || i->launchpad() ? L"Open" : L"Open New Window", [i] { openNew(i); }));
+        if (windows) v.push_back(menuSep());
+        if (!explorer) v.push_back(mi(i->wins.empty() || i->launchpad() ? L"Open" : L"Open New Window", [i] { openNew(i); }));
         v.push_back(mi(L"Keep in Dock", [i] { setPinned(i, !i->pinned); }, i->pinned));
         v.push_back(mi(L"Change Icon\u2026", [i] { pickIcon(i->pin.key()); }));
         if (!i->wins.empty()) {
@@ -756,8 +815,6 @@ static void contextMenu(const ItemPtr& i) {
             v.push_back(mi(L"Quit", [i] { for (HWND h : i->wins) PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE, 0); }));
         }
     }
-    G::PointF q = at(i ? i->x + i->w / 2 : D.mouse, iconBase() + maxSize() + 6 * D.s);
-    POINT a{D.x + (LONG)q.X, D.y + (LONG)q.Y};
     D.menuFor = i ? i : std::make_shared<Item>();
     openMenu(v, a, D.edge == EDGE_BOTTOM ? MENU_ABOVE : D.edge == EDGE_LEFT ? MENU_RIGHT : MENU_LEFT, [] { D.menuFor = nullptr; D.leftAt = nowSec(); dockInvalidate(); });
     dockInvalidate();
@@ -951,6 +1008,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         closeSpotlight();
         if (ItemPtr i = itemAt(along(p))) clicked(i, true);
         return 0;
+    case WM_RBUTTONDOWN:
+        if (auto i = itemAt(along(p)); i && i->pin.explorer()) refreshFolders();
+        return 0;
     case WM_RBUTTONUP: closeSpotlight(); contextMenu(itemAt(along(p))); return 0;
     case WM_DROPFILES: dropped((HDROP)w); return 0;
     }
@@ -991,6 +1051,7 @@ void dockCreate() {
     D.leftAt = nowSec();
     dockLayout();
     dockRefreshApps();
+    if (std::any_of(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return i->pin.explorer(); })) refreshFolders();
     for (auto& i : D.items) i->appear = {1};
     ShowWindow(D.hwnd, SW_SHOWNOACTIVATE);
     dockInvalidate();

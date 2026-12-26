@@ -167,10 +167,10 @@ bool fileExists(const wstring& p) {
     DWORD a = p.empty() ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(p.c_str());
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
-wstring knownFolder(REFKNOWNFOLDERID id) {
+wstring knownFolder(REFKNOWNFOLDERID id, DWORD flags) {
     PWSTR p = nullptr;
     wstring r;
-    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p))) r = p;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, flags, nullptr, &p))) r = p;
     CoTaskMemFree(p);
     return r;
 }

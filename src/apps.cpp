@@ -6,8 +6,39 @@
 #include <set>
 
 static const PROPERTYKEY PK_AUMID = {{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
-static const wchar_t* EXPLORER_ID = L"Microsoft.Windows.Explorer";
 static const wchar_t* SETTINGS_ID = L"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+// Query the items inside Quick access: resolving their paths first loses System.Home.IsPinned.
+vector<ExplorerFolder> quickAccessFolders() {
+    static const PROPERTYKEY pinned = {{0x30c8eef4, 0xa832, 0x41e2, {0xab, 0x32, 0xe3, 0xc3, 0xca, 0x28, 0xfd, 0x29}}, 4};
+    vector<ExplorerFolder> folders;
+    IShellItem* home = nullptr;
+    if (FAILED(SHCreateItemFromParsingName(QUICK_ACCESS, nullptr, IID_PPV_ARGS(&home)))) return folders;
+    IEnumShellItems* items = nullptr;
+    home->BindToHandler(nullptr, BHID_EnumItems, IID_PPV_ARGS(&items));
+    home->Release();
+    if (!items) return folders;
+    IShellItem* item;
+    while (items->Next(1, &item, nullptr) == S_OK) {
+        IShellItem2* details = nullptr;
+        if (SUCCEEDED(item->QueryInterface(IID_PPV_ARGS(&details)))) {
+            BOOL pin = FALSE;
+            SFGAOF attrs = 0;
+            PWSTR path = nullptr, name = nullptr;
+            if (SUCCEEDED(details->GetBool(pinned, &pin)) && pin &&
+                SUCCEEDED(item->GetAttributes(SFGAO_FOLDER | SFGAO_STREAM, &attrs)) && attrs == SFGAO_FOLDER &&
+                SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) && path && *path &&
+                SUCCEEDED(item->GetDisplayName(SIGDN_NORMALDISPLAY, &name)) && name && *name)
+                folders.push_back({name, path});
+            CoTaskMemFree(name);
+            CoTaskMemFree(path);
+            details->Release();
+        }
+        item->Release();
+    }
+    items->Release();
+    return folders;
+}
 
 wstring className(HWND h) { WCHAR c[128] = {}; GetClassNameW(h, c, 128); return c; }
 static wstring storeAumid(IPropertyStore* ps) {
@@ -265,7 +296,7 @@ static vector<Pin> defaultPins() {
     if (h != INVALID_HANDLE_VALUE) {
         do {
             Pin p;
-            if (!pinFromLnk(dir + fd.cFileName, p) || ieq(p.aumid, EXPLORER_ID) || ieq(fileName(p.target), L"explorer.exe")) continue;
+            if (!pinFromLnk(dir + fd.cFileName, p) || p.explorer()) continue;
             size_t a = even.find(lower(fd.cFileName)), b = odd.find(lower(fd.cFileName));
             found.push_back({a != wstring::npos ? a * 2 : b != wstring::npos ? b * 2 : (size_t)1 << 40, p});
         } while (FindNextFileW(h, &fd));

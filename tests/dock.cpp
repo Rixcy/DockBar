@@ -14,13 +14,17 @@ static void captureMenu(vector<MenuItem> items, POINT, MenuPlace, std::function<
     menu = std::move(items);
     close();
 }
+static wstring opened, arguments;
+static void captureOpen(const wchar_t* uri, const wchar_t* args = L"") { opened = uri; arguments = args; }
 #define GetMessagePos() pointerPos
 #define GetCursorPos sampleCursor
 #define nowSec sampleNow
 #define appWindows sampleWindows
 #define identOf sampleId
 #define openMenu captureMenu
+#define openUri captureOpen
 #include "../src/dock.cpp"
+#undef openUri
 #undef openMenu
 #undef identOf
 #undef appWindows
@@ -316,9 +320,25 @@ int wmain(int argc, wchar_t** argv) {
     };
     for (char id : {'M', 'L', '#'}) {
         mouse(WM_RBUTTONUP, id);
-        check(has(id == 'M' ? L"Quit" : L"Open") && !has(L"Add Separator") && !has(L"DockBar Settings\u2026"),
+        check(has(id == 'M' ? L"Quit" : L"Open") && !has(L"Downloads") && !has(L"Add Separator") && !has(L"DockBar Settings\u2026"),
               "an icon's right-click menu only contains commands for that icon");
     }
+    auto explorer = std::make_shared<Item>();
+    explorer->pin.aumid = L"Microsoft.Windows.Explorer";
+    contextMenu(explorer);
+    check(has(L"Downloads") && has(L"Documents") && has(L"Pictures") && !has(L"Quit"),
+          "Explorer offers common folders without Quick access or open windows");
+    explorer->pin.aumid.clear();
+    explorer->pin.exe = L"C:\\Windows\\explorer.exe";
+    explorer->wins = {D.hwnd};
+    D.favorites = {{L"Work", L"D:\\Team Files"}, {L"Duplicate", L"d:\\TEAM FILES"},
+                   {L"Pinned downloads", knownFolder(FOLDERID_Downloads, KF_FLAG_DONT_VERIFY)}};
+    contextMenu(explorer);
+    check(has(L"Work") && has(L"Downloads") && !has(L"Duplicate") && !has(L"Pinned downloads") && has(L"Quit"),
+          "Explorer merges pinned folders by path and keeps its window commands");
+    for (auto& m : menu) if (m.text == L"Work") m.fn();
+    check(opened == L"explorer.exe" && arguments == L"\"D:\\Team Files\"", "a favourite opens its full path, not its display name");
+    D.favorites.clear();
     mouse(WM_RBUTTONUP, '|');
     check(has(L"Add Separator") && has(L"DockBar Settings\u2026"), "the divider keeps the dock controls");
     dockAddSeparator();

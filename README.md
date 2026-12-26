@@ -42,6 +42,7 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drag** an app or a separator you added along the dock to reorder it, or away to remove it. Moving an open app keeps it in the dock after it closes.
 - **Drop** a program or shortcut on the dock to keep it there. Drop a file on an app to open it with that app.
 - **Right-click** an app for its windows, **Keep in Dock**, **Change Icon…** and **Quit**.
+- **Right-click File Explorer** to open Desktop, Downloads, Documents or a folder you’ve pinned to Quick access. To add a favourite, right-click a folder in File Explorer and choose **Pin to Quick access**.
 - **Drag the permanent divider beside the Recycle Bin** to resize the dock, or the empty glass at either end to move it to another side of the screen.
 - **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
