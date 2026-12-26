@@ -307,7 +307,9 @@ void dockOverlay(HWND window, HICON icon) {
 void dockRefreshApps() {
     if (!D.hwnd) return;
     auto& overlays = D.overlays;
-    overlays.erase(std::remove_if(overlays.begin(), overlays.end(), [](const Overlay& o) { return !o.alive(); }), overlays.end());
+    auto expired = std::remove_if(overlays.begin(), overlays.end(), [](const Overlay& o) { return !o.alive(); });
+    bool changed = expired != overlays.end();
+    overlays.erase(expired, overlays.end());
     vector<HWND> wins = appWindows();
     std::map<Item*, vector<HWND>> next;
     vector<ItemPtr> fresh;
@@ -332,21 +334,24 @@ void dockRefreshApps() {
         was += !i->dying;
         if (i->kind == K_APP) {
             auto f = next.find(i.get());
-            vector<HWND> nw = f == next.end() ? vector<HWND>() : f->second;
+            vector<HWND> nw = f == next.end() ? vector<HWND>() : std::move(f->second);
             if (nw.size() > i->wins.size()) i->bounce = i->bounce ? min(i->bounce, nowSec() - 100) : 0; // it opened: settle
-            i->wins = nw;
-            i->dying = !i->pinned && i->wins.empty();
+            bool dying = !i->pinned && nw.empty();
+            // Keep the latest window order for clicks, even when the dot and badge stay the same.
+            if (dying != i->dying || (gP.dots && nw.empty() != i->wins.empty()) || (!overlays.empty() && nw != i->wins)) changed = true;
+            i->wins = std::move(nw);
+            i->dying = dying;
         }
         alive += !i->dying;
     }
     if (!fresh.empty()) {
         size_t at = 0;
         for (size_t k = 0; k < D.items.size(); k++) if (D.items[k]->movable()) at = k + 1;
-        for (auto& f : fresh) { f->wins = next[f.get()]; D.items.insert(D.items.begin() + at++, f); alive++; }
+        for (auto& f : fresh) { f->wins = std::move(next[f.get()]); D.items.insert(D.items.begin() + at++, f); alive++; }
     }
     float cell = D.cell;
     if (alive != was) { fitCell(); if (cell != D.cell) place(); }
-    dockInvalidate();
+    if (changed || !fresh.empty()) dockInvalidate();
 }
 
 // ---------- Drawing ----------
@@ -459,11 +464,9 @@ static bool approach(float& v, float to, float rate, double dt) {
     if (std::fabs(v - to) < .004f) v = to;
     return true;
 }
-bool dockTick(double dt) {
-    if (!D.hwnd || D.hidden) return false;
+static bool tickAt(POINT p, double dt) {
     double now = nowSec();
     bool busy = false;
-    POINT p = cursor();
     float mx = along(p), mc = cross(p) + hideBy();
 
     bool was = D.hover, over = false, sizing = D.moved && (D.grab == G_RESIZE || D.grab == G_MOVE);
@@ -472,13 +475,17 @@ bool dockTick(double dt) {
         over = mc <= max(gap() + glassH(), i && !i->line() && D.mag > .1f ? iconBase() + i->w : 0.f);
         if (over) { // ignore the pointer when another window sits between it and the dock
             HWND w = WindowFromPoint(p);
+            if (w == D.hwnd) { // auto-hide can reveal the dock under a stationary pointer
+                TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, D.hwnd, 0};
+                TrackMouseEvent(&track);
+            }
             over = w == D.hwnd || D.drag || (was && mc <= gap() + glassH() && !w);
         }
     }
     if (sizing) { over = was; D.hot = nullptr; }
     else if (menuOpen() && D.menuFor) over = was;
     else if (over && !D.drag) {
-        if (mx != D.mouse) { D.mouse = mx; D.dirty = true; }
+        if (mx != D.mouse) { D.mouse = mx; if (gP.magnify) D.dirty = true; }
         ItemPtr i = itemAt(mx);
         if (i != D.hot) { D.hot = i; D.dirty = true; }
     }
@@ -486,11 +493,12 @@ bool dockTick(double dt) {
     if (was && !over) { D.leftAt = now; D.dirty = true; }
     if (!over && !(menuOpen() && D.menuFor) && D.mag < .3f && D.hot) { D.hot = nullptr; D.dirty = true; }
     if (D.preview) D.mouse = length() / 2;
-    if (D.drag) { dragMove(p); busy = true; } // the icons may still be settling under a pointer that has stopped
+    if (D.drag) dragMove(p); // the icons may still be settling under a pointer that has stopped
 
     if (approach(D.mag, (over && !D.drag && !sizing) || D.preview ? 1.f : 0.f, 18, dt)) { D.dirty = busy = true; }
 
-    bool wantHide = gP.autoHide && !D.hover && !D.atEdge && !D.drag && !sizing && !D.preview && !(menuOpen() && D.menuFor) && now - D.leftAt > .35;
+    bool canHide = gP.autoHide && !D.hover && !D.atEdge && !D.drag && !sizing && !D.preview && !(menuOpen() && D.menuFor);
+    bool wantHide = canHide && now - D.leftAt > .35;
     if (approach(D.hide, wantHide ? 1.f : 0.f, 14, dt)) { D.dirty = busy = true; }
 
     for (size_t k = 0; k < D.items.size();) {
@@ -513,13 +521,16 @@ bool dockTick(double dt) {
         computeLayout();
         render();
         D.dirty = false;
+        // Pace moving icons to the display, then sleep until the next mouse move or leave.
+        if (D.hover || D.drag) busy = true;
 #ifdef FRAMELOG
         t0 = nowSec() - t0; sum += t0; worst = max(worst, t0);
         if (++n == 60) { fprintf(stderr, "frame avg %.1f ms, worst %.1f ms\n", sum / n * 1000, worst * 1000); sum = worst = 0; n = 0; }
 #endif
     }
-    return busy || D.hover || (gP.autoHide && D.hide < 1 && !D.atEdge);
+    return busy || (canHide && D.hide < 1);
 }
+bool dockTick(double dt) { return D.hwnd && !D.hidden && tickAt(cursor(), dt); }
 // Slow poll, only needed to notice the pointer reaching the screen edge of a hidden dock.
 void dockPoll() {
     if (!D.hwnd || !gP.autoHide) return;
@@ -637,10 +648,13 @@ static void contextMenu(const ItemPtr& i) {
 }
 
 static void dragMove(POINT c) {
-    D.dragX = along(c);
-    D.dragC = cross(c);
+    float x = along(c), depth = cross(c);
+    if (D.dragX != x || D.dragC != depth) D.dirty = true;
+    D.dragX = x;
+    D.dragC = depth;
     auto& v = D.items;
     int from = (int)(std::find(v.begin(), v.end(), D.drag) - v.begin()), n = 0;
+    if (from == (int)v.size()) return; // an unpinned app can close during the drag
     while (n < (int)v.size() && v[n]->movable()) n++;
     computeLayout();
     int to = from;
@@ -655,8 +669,8 @@ static void dragMove(POINT c) {
         computeLayout();
         for (auto& i : v) i->slide = old[i.get()] - i->x;
         d->slide = 0;
+        D.dirty = true;
     }
-    dockInvalidate();
 }
 static void dragEnd(bool cancel) {
     ItemPtr d = D.drag;
@@ -770,16 +784,16 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 D.moved = true;
                 // A separator can be dragged along the dock to move it, or across it to resize the dock.
                 if (D.press && D.press->kind == K_SEP && D.grab == G_ITEM && (vertical() ? dx > dy : dy > dx)) D.grab = G_RESIZE;
-                if (D.grab == G_ITEM) D.drag = D.press;
+                if (D.grab == G_ITEM) { D.drag = D.press; D.dirty = true; }
                 else { D.sizeAt = gP.size; D.live = true; }
                 D.hot = nullptr;
             }
         }
-        if (D.drag) dragMove(p);
-        else if (D.moved && D.grab == G_RESIZE) resizeTo(p);
+        if (D.moved && D.grab == G_RESIZE) resizeTo(p);
         else if (D.moved && D.grab == G_MOVE) moveTo(p);
         wake();
         return 0;
+    case WM_MOUSELEAVE: wake(); return 0;
     case WM_LBUTTONDOWN:
         closeSpotlight();
         closeMenu();
@@ -792,6 +806,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP: {
         ItemPtr i = D.press;
         bool moved = D.moved || std::abs(p.x - D.pressAt.x) + std::abs(p.y - D.pressAt.y) > 9 * D.s; // a locked dock does not drag
+        if (D.drag) dragMove(p); // the release can arrive before the next frame
         endGrab(false);
         ReleaseCapture();
         if (!moved && i && i == itemAt(along(p))) clicked(i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
@@ -827,7 +842,7 @@ void dockCreate() {
     D.edge = gP.edge;
     D.live = D.preview = D.moved = false;
     D.grab = G_NONE;
-    D.hidden = false;
+    D.hidden = D.hover = D.atEdge = false;
     D.hide = D.mag = 0;
     D.leftAt = nowSec();
     dockLayout();
