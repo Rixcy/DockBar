@@ -7,7 +7,6 @@
 HINSTANCE gInst;
 HWND gCtl;
 std::atomic<bool> gOn{true};
-void settingsRefresh() {}
 SmallIcon smallIcon(HICON, bool) { return {}; }
 static std::map<wstring, DWORD> settings;
 static wstring testDir;
