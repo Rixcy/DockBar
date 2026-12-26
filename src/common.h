@@ -233,6 +233,7 @@ void trayStart();
 void trayStop();
 void trayPoll();                             // stay in front of Explorer's taskbar window
 void trayTidy();                             // drop icons of ended programs, reread the user's choices
+bool hasTrayIcons();
 vector<TrayIcon> trayIcons(bool pinnedOnly = false);
 void trayClick(const TrayIcon& t, bool right);
 void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script

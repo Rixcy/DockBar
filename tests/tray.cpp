@@ -263,6 +263,14 @@ static int run() {
     trayTidy();
     pump(200);
     check(trayIcons(true).size() == 2 && trayIcons().size() == ahk.size() + 2, "icons kept on the taskbar in Windows start out pinned");
+    trayTidy();
+    RegSetKeyValueW(HKEY_CURRENT_USER, k, L"IsPromoted", REG_DWORD, &zero, 4);
+    trayTidy();
+    check(trayIcons(true).empty() && hasTrayIcons(), "changing a Windows pin leaves the other icons behind the arrow");
+    RegSetKeyValueW(HKEY_CURRENT_USER, k, L"IsPromoted", REG_DWORD, &one, 4);
+    trayTidy();
+    pump(100);
+    check(trayIcons(true).size() == 2, "further changes to Windows pins still reach the bar");
     LRESULT at = ask(hWhite, ASK_RECT);
     toBar(WM_RBUTTONUP, LOWORD(at) - br.left + 6);
     pump(100);
@@ -306,7 +314,7 @@ static int run() {
     check(trayIcons().size() == ahk.size() && trayIcons(true).size() == still, "removed icons and icons of ended programs disappear");
 
     trayStop();
-    check(FindWindowW(L"Shell_TrayWnd", nullptr) == real && trayIcons().empty(), "turning off hands everything back to Explorer");
+    check(FindWindowW(L"Shell_TrayWnd", nullptr) == real && !hasTrayIcons(), "turning off hands everything back to Explorer");
     check(ask(real, ASK_COUNT) == before - 1, "Explorer's own list is still right afterwards"); // the ended program is Explorer's to tidy
     barsDestroy();
     for (HANDLE h : kids) if (h) TerminateProcess(h, 0);

@@ -12,6 +12,7 @@ static int iconRequests;
 void openMenu(vector<MenuItem>, POINT, MenuPlace, std::function<void()>) {}
 void closeMenu() {}
 void updateMenu(vector<MenuItem>) {}
+bool hasTrayIcons() { return false; }
 vector<TrayIcon> trayIcons(bool pinned) { if (pinned) iconRequests++; return {}; }
 void trayClick(const TrayIcon&, bool) {}
 void trayPin(const TrayIcon&, bool) {}
