@@ -291,16 +291,11 @@ void dockPreviewZoom(bool on) { D.preview = on; dockInvalidate(); }
 void dockOverlay(HWND window, HICON icon) {
     DWORD pid = 0;
     if (!window || !GetWindowThreadProcessId(window, &pid)) return;
-    SmallIcon image;
-    if (icon) {
-        image = smallIcon(icon, false);
-        if (!image.bmp) return;
-    }
     auto& v = D.overlays;
     auto old = std::find_if(v.begin(), v.end(), [window](const Overlay& o) { return o.window == window; });
     if (old != v.end()) v.erase(old);
     else if (!icon) return;
-    if (icon) v.insert(v.begin(), {window, pid, image});
+    if (icon) v.insert(v.begin(), {window, pid, smallIcon(icon, false)});
     dockInvalidate();
 }
 
@@ -394,7 +389,9 @@ static void drawItem(G::Graphics& g, const Item& i, G::RectF r, float alpha) {
     for (auto& o : D.overlays) {
         if (std::find(i.wins.begin(), i.wins.end(), o.window) == i.wins.end() || !o.alive()) continue;
         float size = min(r.Width * .5f, max(16 * D.s, r.Width * .36f));
-        drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
+        if (o.image.bmp) drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
+        // The app set an overlay but its image was unavailable. Keep the signal without inventing a count.
+        else dot(g, r.GetRight() - size * .42f, r.Y + size * .42f, size * .31f, G::Color((BYTE)(255 * alpha), 255, 59, 48));
         break;
     }
 }

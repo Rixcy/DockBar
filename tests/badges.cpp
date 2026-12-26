@@ -128,6 +128,11 @@ int wmain(int argc, wchar_t** argv) {
     check(frame() == three, "clearing the newest badge brings back the other window's badge");
     set(app, L"8");
     check(frame() == eight, "a new count replaces the old one");
+    HICON expired = countIcon(L"1");
+    DestroyIcon(expired);
+    SendMessageW(band, WM_USER + 79, (WPARAM)app, (LPARAM)expired);
+    auto indicator = frame(folder.empty() ? L"" : folder + L"\\indicator.jpg");
+    check(indicator != plain && indicator != eight && indicator != three, "an unreadable icon shows an indicator instead of a stale count");
     set(app, nullptr);
     check(frame() == plain && cleared == 2, "clearing removes the badge from both taskbars");
     for (int edge : {EDGE_BOTTOM, EDGE_LEFT, EDGE_RIGHT}) {
