@@ -191,7 +191,6 @@ static int run() {
 
     initFonts();
     gOn = true;
-    barsStatus();
     barsCreate();
     HWND bar = primaryBar();
     RECT br;

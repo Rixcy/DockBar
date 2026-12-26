@@ -336,7 +336,7 @@ static void pageLook(Paint& p) {
     p.end();
 }
 static void item(Paint& p, const wchar_t* t, const wchar_t* sub, int bit) {
-    p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(); barsRestyle(); apply(); });
+    p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(true); apply(); });
 }
 static void pageBar(Paint& p) {
     p.begin();
@@ -358,7 +358,7 @@ static void pageBar(Paint& p) {
     item(p, L"Date", nullptr, BAR_DATE);
     item(p, L"Seconds", nullptr, BAR_SECONDS);
     static const int C[3] = {0, 12, 24};
-    p.segments(L"Time format", {L"As Windows", L"12-hour", L"24-hour"}, gP.clock / 12, [](int i) { gP.clock = C[i]; barsStatus(); barsRestyle(); apply(); });
+    p.segments(L"Time format", {L"As Windows", L"12-hour", L"24-hour"}, gP.clock / 12, [](int i) { gP.clock = C[i]; barsStatus(); apply(); });
     p.end();
 }
 static void pageIcons(Paint& p) {
@@ -497,7 +497,6 @@ static void pageGeneral(Paint& p) {
         resetCursor();
         if (macKeysOn()) toggleMacKeys();
         rebuild();
-        barsStatus();
         apply();
     });
     p.end();
