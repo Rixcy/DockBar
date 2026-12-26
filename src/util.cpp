@@ -205,20 +205,25 @@ bool regSet(const wchar_t* name, DWORD v) {
 
 void openUri(const wchar_t* uri, const wchar_t* args) { ShellExecuteW(nullptr, nullptr, uri, args, nullptr, SW_SHOWNORMAL); }
 
-void sendKeys(std::initializer_list<WORD> keys) {
+void sendKeyEvents(const vector<KeyEvent>& keys) {
     vector<INPUT> in;
-    auto push = [&](WORD vk, bool up) {
+    for (auto& k : keys) {
         INPUT i{};
         i.type = INPUT_KEYBOARD;
-        i.ki.wVk = vk;
-        i.ki.wScan = (WORD)MapVirtualKeyW(vk, MAPVK_VK_TO_VSC);
-        bool ext = vk == VK_LWIN || (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_DELETE;
-        i.ki.dwFlags = (up ? KEYEVENTF_KEYUP : 0) | (ext ? KEYEVENTF_EXTENDEDKEY : 0);
+        i.ki.wVk = k.vk;
+        i.ki.wScan = (WORD)MapVirtualKeyW(k.vk, MAPVK_VK_TO_VSC);
+        bool ext = k.vk == VK_LWIN || k.vk == VK_RMENU || (k.vk >= VK_PRIOR && k.vk <= VK_DOWN) || k.vk == VK_DELETE;
+        i.ki.dwFlags = (k.up ? KEYEVENTF_KEYUP : 0) | (ext ? KEYEVENTF_EXTENDEDKEY : 0);
+        i.ki.dwExtraInfo = OUR_KEYS;
         in.push_back(i);
-    };
-    for (WORD k : keys) push(k, false);
-    for (auto k = std::rbegin(keys); k != std::rend(keys); ++k) push(*k, true);
+    }
     SendInput((UINT)in.size(), in.data(), sizeof(INPUT));
+}
+void sendKeys(const vector<WORD>& keys) {
+    vector<KeyEvent> e;
+    for (WORD k : keys) e.push_back({k, false});
+    for (auto k = keys.rbegin(); k != keys.rend(); ++k) e.push_back({*k, true});
+    sendKeyEvents(e);
 }
 double nowSec() {
     static LARGE_INTEGER f{};

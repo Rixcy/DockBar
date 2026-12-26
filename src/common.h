@@ -80,7 +80,10 @@ DWORD regGet(const wchar_t* name, DWORD def);
 bool regSet(const wchar_t* name, DWORD v);
 
 void openUri(const wchar_t* uri, const wchar_t* args = nullptr);
-void sendKeys(std::initializer_list<WORD> keys);
+struct KeyEvent { WORD vk; bool up; };
+const ULONG_PTR OUR_KEYS = 0x446F636B;       // marks keys we send, so our own shortcuts ignore them
+void sendKeyEvents(const vector<KeyEvent>& keys);
+void sendKeys(const vector<WORD>& keys);     // presses them together, then lets go
 double nowSec();
 HWND makeOverlay(const wchar_t* cls, WNDPROC proc, void* self);
 
@@ -121,6 +124,7 @@ Ident identOf(HWND h);
 bool isCloaked(HWND h);
 bool isAppWindow(HWND h);
 bool isDesktopWindow(HWND h);
+bool isTerminal(HWND h);
 vector<HWND> appWindows();                   // front to back
 bool pinMatchesId(const Pin& p, const Ident& id);
 bool pinMatchesExe(const Pin& p, const Ident& id);
@@ -183,6 +187,11 @@ void barsStatus();                           // poll the clock, battery, sound a
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
 
+// ---------- mackeys.cpp ----------
+bool macKeysOn();
+bool macKeysStart();                         // false if Windows refused the keyboard hook
+void macKeysStop();
+
 // ---------- flyout.cpp ----------
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar
 void flyoutsRestore();                       // Windows does not put every panel back by itself
@@ -194,3 +203,4 @@ void quitApp();
 void wake();                                 // make sure the animation loop is running
 bool startsWithWindows();
 void setStartWithWindows(bool on);
+void toggleMacKeys();

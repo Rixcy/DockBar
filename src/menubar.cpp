@@ -190,21 +190,15 @@ static void render(Bar& b) {
 static void renderAll() { for (auto& b : bars) if (!b->hidden) render(*b); }
 
 // ---------- Menus ----------
-static void toTarget(std::initializer_list<WORD> keys) {
-    vector<WORD> k(keys);
+static void toTarget(const vector<WORD>& keys) {
     if (sTarget && IsWindow(sTarget) && GetForegroundWindow() != sTarget &&
         GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) != sTarget) { activateWindow(sTarget); Sleep(60); }
-    switch (k.size()) {
-    case 1: sendKeys({k[0]}); break;
-    case 2: sendKeys({k[0], k[1]}); break;
-    default: sendKeys({k[0], k[1], k[2]});
-    }
+    sendKeys(keys);
 }
-static MenuItem key(const wchar_t* t, const wchar_t* shown, std::initializer_list<WORD> k, bool en = true) {
+static MenuItem key(const wchar_t* t, const wchar_t* shown, vector<WORD> k, bool en = true) {
     MenuItem m;
     m.text = t; m.key = shown; m.enabled = en;
-    vector<WORD> v(k);
-    m.fn = [v] { if (v.size() == 1) toTarget({v[0]}); else if (v.size() == 2) toTarget({v[0], v[1]}); else toTarget({v[0], v[1], v[2]}); };
+    m.fn = [k] { toTarget(k); };
     return m;
 }
 static MenuItem act(const wchar_t* t, std::function<void()> f, bool en = true, bool chk = false) {
@@ -242,6 +236,7 @@ static vector<MenuItem> menuFor(int id) {
         v.push_back(act(L"Show Windows Taskbar for 10 Seconds", taskbarPeek));
         v.push_back(menuSep());
         v.push_back(act(L"Start with Windows", [] { setStartWithWindows(!startsWithWindows()); }, true, startsWithWindows()));
+        { MenuItem m = act(L"Mac Keyboard Shortcuts", toggleMacKeys, true, macKeysOn()); m.key = L"Alt = Command"; v.push_back(m); }
         { MenuItem m = act(L"Turn Off DockBar", turnOff); if (gHotkey) m.key = L"Ctrl+Alt+F12"; v.push_back(m); }
         v.push_back(menuSep());
         v.push_back(act(L"Sleep", [] { power(0, nullptr); }));
@@ -457,8 +452,7 @@ void barsForeground(HWND h) {
     else if (r && isAppWindow(r)) {
         sTarget = r;
         sApp = appName(identOf(r));
-        wstring c = className(r);
-        sTerminal = c == L"CASCADIA_HOSTING_WINDOW_CLASS" || c == L"ConsoleWindowClass";
+        sTerminal = isTerminal(r);
     } else if (sTarget && (!IsWindow(sTarget) || !IsWindowVisible(sTarget) || IsIconic(sTarget))) { sTarget = nullptr; sApp = L"Desktop"; sTerminal = false; }
     else return; // Start, Search and similar panels keep the current app's name
     static wstring shown;

@@ -183,6 +183,16 @@ static void checkFullscreen() {
     dockSetHidden(taskbarPeeking() || (fs && fs == primaryMonitor()));
 }
 
+void toggleMacKeys() {
+    bool on = !macKeysOn();
+    if (!on) macKeysStop();
+    else if (!macKeysStart()) {
+        MessageBoxW(nullptr, L"Windows did not let DockBar read the keyboard, so the Mac shortcuts stay off.", APP_NAME, MB_ICONWARNING | MB_SETFOREGROUND);
+        return;
+    }
+    regSet(L"MacKeys", on);
+}
+
 void turnOn() {
     if (gOn) return;
     gOn = true;
@@ -202,10 +212,12 @@ void turnOn() {
     SetTimer(gCtl, T_SLOW, 1000, nullptr);
     SetTimer(gCtl, T_FAST, 100, nullptr);
     checkTrash();
+    if (regGet(L"MacKeys", 0)) macKeysStart();
 }
 static void tearDown() {
     if (!gOn) return;
     gOn = false;
+    macKeysStop();
     for (auto& h : sHooks) { if (h) UnhookWinEvent(h); h = nullptr; }
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
     closeMenu();

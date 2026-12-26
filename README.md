@@ -35,7 +35,21 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 - **Other apps' tray icons** (OneDrive and so on): Apple menu > Show Windows Taskbar for 10 Seconds.
 - With several monitors, each has a menu bar; the dock is on the main one.
 
+## Mac keyboard shortcuts (optional, off by default)
+Apple menu > **Mac Keyboard Shortcuts** makes Alt work like the Command key while DockBar is on:
+
+| Press | Does |
+| --- | --- |
+| Alt+C, V, X, A, Z, S, F, W, T, N, O, P, L, R, B, I, U | The same shortcut with Ctrl. In a terminal, Alt+C and Alt+V copy and paste. |
+| Alt+Shift+Z, Alt+Shift+S, Alt+Shift+T | Redo, Save As, reopen a closed tab |
+| Alt+Q, Alt+M, Alt+G | Quit, minimise, find next |
+| Alt+Left, Right, Up, Down | Start or end of the line, top or bottom of the document |
+| Alt+Backspace | Delete to the start of the line |
+
+Alt+Tab and every other Alt shortcut stay as they are. The shortcuts do not reach programs that run as administrator.
+If you share a keyboard through Deskflow, they pause while another computer has it.
+
 ## Building it yourself
 `./build.sh` with the free MinGW-w64 compiler, then `tests/menubar.sh` to check that the menu bar logo lines up with the
-words, and `tests/flyout.sh` to check that the Windows panels open below the menu bar. The Inter typeface is included
-under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.
+words, `tests/flyout.sh` to check that the Windows panels open below the menu bar, and `tests/run.sh` to check the keyboard
+shortcuts under Wine. The Inter typeface is included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.

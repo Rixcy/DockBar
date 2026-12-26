@@ -26,6 +26,12 @@ static wstring processAumid(HANDLE p) {
     return fn && fn(p, &n, b) == ERROR_SUCCESS ? b : L"";
 }
 
+static wstring processPath(HANDLE p) {
+    WCHAR b[1024];
+    DWORD n = 1024;
+    return QueryFullProcessImageNameW(p, 0, b, &n) ? b : L"";
+}
+
 Ident identOf(HWND h) {
     struct Entry { DWORD pid; Ident id; };
     static std::map<HWND, Entry> cache;
@@ -50,9 +56,7 @@ Ident identOf(HWND h) {
         if (core) GetWindowThreadProcessId(core, &realPid);
     }
     if (HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, realPid)) {
-        WCHAR b[1024];
-        DWORD n = 1024;
-        if (QueryFullProcessImageNameW(p, 0, b, &n)) id.exe = b;
+        id.exe = processPath(p);
         if (id.aumid.empty()) id.aumid = processAumid(p);
         CloseHandle(p);
     }
@@ -66,6 +70,20 @@ bool isDesktopWindow(HWND h) {
     if (h == GetDesktopWindow() || h == GetShellWindow()) return true;
     wstring c = className(h);
     return c == L"Progman" || c == L"WorkerW";
+}
+
+bool isTerminal(HWND h) { // also called from the keyboard thread, so it keeps no cache
+    if (!h) return false;
+    wstring c = className(h);
+    if (c == L"CASCADIA_HOSTING_WINDOW_CLASS" || c == L"ConsoleWindowClass") return true;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!p) return false;
+    wstring exe = fileName(processPath(p));
+    CloseHandle(p);
+    for (auto t : {L"mintty.exe", L"ConEmu.exe", L"ConEmu64.exe", L"alacritty.exe", L"wezterm-gui.exe"}) if (ieq(exe, t)) return true;
+    return false;
 }
 
 bool isCloaked(HWND h) { // hidden Store apps and windows on other virtual desktops
