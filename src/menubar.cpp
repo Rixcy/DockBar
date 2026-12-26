@@ -175,7 +175,7 @@ static void render(Bar& b) {
     if (S.sound && show & BAR_SOUND) put(B_SOUND, 38 * s);
     if (S.battery && show & BAR_BATTERY) put(B_BATTERY, (!(show & BAR_PERCENT) ? 38 : S.percent == 100 ? 74 : 66) * s);
     for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
-    if (!trayIcons().empty()) put(B_TRAY, 28 * s);
+    if (hasTrayIcons()) put(B_TRAY, 28 * s);
     for (int i = B_LOGO; i <= (show & BAR_MENUS ? B_HELP : B_APP); i++) {
         float w = i == B_LOGO ? 34 * s : textWidth(label[i], i == B_APP ? F_BOLD : F_TEXT, px) + 20 * s;
         if (x + w > rx) break;
@@ -527,7 +527,7 @@ void barsTray() {
     static bool arrow = false;
     vector<std::shared_ptr<G::Bitmap>> now;
     for (auto& t : trayIcons(true)) now.push_back(t.image.bmp);
-    bool more = !trayIcons().empty();
+    bool more = hasTrayIcons();
     if (now == shown && more == arrow) return;
     shown = now;
     arrow = more;
