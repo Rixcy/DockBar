@@ -76,7 +76,7 @@ wstring fileName(const wstring& path);
 wstring dirName(const wstring& path);
 wstring stem(const wstring& path);
 bool fileExists(const wstring& p);
-wstring knownFolder(REFKNOWNFOLDERID id);
+wstring knownFolder(REFKNOWNFOLDERID id, DWORD flags = 0);
 bool darkTheme();
 
 wstring regGetStr(const wchar_t* name, const wstring& def = L"");
@@ -122,7 +122,7 @@ struct Backdrop {           // small, blurred copy of the wallpaper on one monit
     RECT mon{};
     int w = 0, h = 0;
     vector<DWORD> px;
-    G::Bitmap* strip(RECT screenRect, DWORD tint, int tintAlpha, float* lum = nullptr) const;
+    G::Bitmap* strip(RECT screenRect, DWORD tint, int tintAlpha, float* lum = nullptr, int step = 1) const;
 };
 Backdrop makeBackdrop(HMONITOR m);
 wstring wallpaperSignature();
@@ -156,11 +156,16 @@ IconPtr dockBadge(const SmallIcon& image); // null keeps a non-standard overlay 
 void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha = 1);
 
 // ---------- apps.cpp ----------
+inline constexpr wchar_t EXPLORER_ID[] = L"Microsoft.Windows.Explorer";
+inline constexpr wchar_t QUICK_ACCESS[] = L"shell:::{679F85CB-0220-4080-B29B-5540CC05AAB6}";
+struct ExplorerFolder { wstring name, path; };
+vector<ExplorerFolder> quickAccessFolders();
 struct Ident { wstring aumid, exe; };
 struct Pin {
     wstring name, aumid, exe, target, args, workdir, iconPath;
     int iconIdx = 0;
     wstring key() const { return lower(!aumid.empty() ? aumid : !exe.empty() ? exe : target); }
+    bool explorer() const { return ieq(aumid, EXPLORER_ID) || ieq(fileName(exe), L"explorer.exe"); }
 };
 wstring className(HWND h);
 Ident identOf(HWND h);
@@ -213,6 +218,7 @@ HWND previewWindow();                        // the non-activating window above 
 void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT monitor, float scale, const Backdrop& backdrop);
 void updatePreviews(const vector<HWND>& windows);
 void closePreviews();
+void endPeek();
 
 // ---------- cursor.cpp ----------
 const wchar_t* cursorName();

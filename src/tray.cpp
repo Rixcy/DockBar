@@ -29,6 +29,7 @@ static const DWORD MAGIC = 0x34753423;
 
 static HWND sTray = nullptr;
 static vector<TrayIcon> sIcons;
+static double sAskUntil = 0; // see trayPoll
 
 HWND explorerTray() {
     for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"Shell_TrayWnd", nullptr));) if (h != sTray) return h;
@@ -217,8 +218,8 @@ static LRESULT onNotify(WPARAM w, const COPYDATASTRUCT& c) {
     if (alone) r = (n.message == NIM_ADD) != (t != nullptr);
     switch (n.message) {
     case NIM_ADD:
-        if (!r && !t) {
-            // After our announcement programs add icons that Explorer already has. They must not see that as a failure.
+        if (!r) {
+            // After each announcement programs add icons that Explorer already has. They must not see that as a failure.
             NotifyMsg again = n;
             again.message = NIM_MODIFY;
             COPYDATASTRUCT c2{SEND_NOTIFY, sizeof again, &again};
@@ -281,6 +282,18 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 
 // ---------- On and off ----------
+// As after an Explorer restart, ask for tray icons first and then for each taskbar button's overlay.
+static void askPrograms() {
+    EnumWindows([](HWND h, LPARAM band) -> BOOL {
+        static UINT created = RegisterWindowMessageW(L"TaskbarCreated"), button = RegisterWindowMessageW(L"TaskbarButtonCreated");
+        DWORD pid = 0;
+        GetWindowThreadProcessId(h, &pid);
+        if (pid == GetCurrentProcessId()) return TRUE;
+        if (created) SendNotifyMessageW(h, created, 0, 0);
+        if (button && band && isAppWindow(h)) SendNotifyMessageW(h, button, 0, 0);
+        return TRUE;
+    }, (LPARAM)GetPropW(sTray, TASKBAND));
+}
 void trayStart() {
     if (sTray) return;
     WNDCLASSW wc{};
@@ -294,17 +307,9 @@ void trayStart() {
     sKept = readKept();
     ChangeWindowMessageFilterEx(sTray, WM_COPYDATA, MSGFLT_ALLOW, nullptr); // Store apps run with fewer rights
     trayPoll();
-    // As after an Explorer restart, ask for tray icons first and then for each taskbar button's overlay.
-    UINT button = startBand(sTray) ? RegisterWindowMessageW(L"TaskbarButtonCreated") : 0;
-    EnumWindows([](HWND h, LPARAM button) -> BOOL {
-        static UINT created = RegisterWindowMessageW(L"TaskbarCreated");
-        DWORD pid = 0;
-        GetWindowThreadProcessId(h, &pid);
-        if (pid == GetCurrentProcessId()) return TRUE;
-        if (created) SendNotifyMessageW(h, created, 0, 0);
-        if (button && isAppWindow(h)) SendNotifyMessageW(h, (UINT)button, 0, 0);
-        return TRUE;
-    }, button);
+    startBand(sTray);
+    askPrograms();
+    sAskUntil = nowSec() + 5;
 }
 void trayStop() {
     if (!sTray) return;
@@ -315,6 +320,7 @@ void trayStop() {
     KillTimer(gCtl, T_TRAY);
     closePinWatch();
     sIcons.clear();
+    sAskUntil = 0;
 }
 void trayPoll() {
     if (!sTray) return;
@@ -322,8 +328,14 @@ void trayPoll() {
     RECT r{}, now{};
     GetWindowRect(sTray, &now);
     if (HWND real = explorerTray()) GetWindowRect(real, &r); else r = now;
-    if (FindWindowW(L"Shell_TrayWnd", nullptr) != sTray || !EqualRect(&r, &now))
+    bool behind = FindWindowW(L"Shell_TrayWnd", nullptr) != sTray;
+    if (behind || !EqualRect(&r, &now))
         SetWindowPos(sTray, HWND_TOPMOST, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+    // Explorer can bring its taskbar back in front just after we hide it. Programs that answered us then told only Explorer,
+    // so once we have stayed in front, ask again.
+    static bool missed = false;
+    if (missed && !behind && nowSec() < sAskUntil) askPrograms();
+    missed = behind;
 }
 void trayTidy() {
     if (!sTray) return;

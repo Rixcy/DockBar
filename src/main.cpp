@@ -288,6 +288,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case T_FAST: {
             HWND f = GetForegroundWindow();
             if (f != sForeground) { foreground(f); dockRefreshApps(); } // in case Windows sent no event
+            if (!isCloaked(f)) flyoutSeen(f); // the first time Notifications opens, every event comes before it has a size
             dockPoll();
             taskbarEnforce();
             trayPoll();

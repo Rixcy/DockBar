@@ -6,7 +6,7 @@ P=${CROSS-x86_64-w64-mingw32-}
 CXX=${P}g++; command -v ${CXX}-posix >/dev/null 2>&1 && CXX=${CXX}-posix
 O=${OBJ-build}; mkdir -p "$O"
 # Use the same version for Settings, update checks and Windows file properties.
-printf '%s\n' "${DOCKBAR_VERSION:-2.0}" | awk -F '[.]' '
+printf '%s\n' "${DOCKBAR_VERSION:-2.1}" | awk -F '[.]' '
   { sub(/^v/, "") }
   NR != 1 || NF < 2 || NF > 4 { exit 1 }
   { for (i = 1; i <= NF; i++) if ($i !~ /^(0|[1-9][0-9]*)$/ || $i > 65535) exit 1
