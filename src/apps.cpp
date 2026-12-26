@@ -302,10 +302,14 @@ static vector<Pin> defaultPins() {
     return v;
 }
 
-vector<Pin> loadPins() {
+vector<DockSlot> loadDockLayout() {
     wstring s = regGetStr(L"Pins", L"?");
-    if (s == L"?") { auto v = defaultPins(); savePins(v); return v; }
-    vector<Pin> v;
+    vector<DockSlot> v;
+    if (s == L"?") {
+        for (auto& p : defaultPins()) v.push_back({p, {}});
+        saveDockLayout(v);
+        return v;
+    }
     size_t i = 0;
     while (i < s.size()) {
         size_t e = s.find(L'\n', i);
@@ -320,17 +324,24 @@ vector<Pin> loadPins() {
             if (t == wstring::npos) break;
             a = t + 1;
         }
+        // Older versions skip short records, so they still see exactly the pinned launchers.
+        if (f.size() == 2 && f[0] == L"@running" && !f[1].empty()) v.push_back({{}, f[1]});
         if (f.size() < 8) continue;
         Pin p;
         p.name = f[0]; p.aumid = f[1]; p.exe = f[2]; p.target = f[3]; p.args = f[4]; p.workdir = f[5]; p.iconPath = f[6];
         p.iconIdx = _wtoi(f[7].c_str());
-        v.push_back(p);
+        v.push_back({p, {}});
     }
     return v;
 }
-void savePins(const vector<Pin>& pins) {
+void saveDockLayout(const vector<DockSlot>& slots) {
     wstring s;
-    for (auto& p : pins) {
+    for (auto& slot : slots) {
+        if (!slot.runningKey.empty()) {
+            if (slot.runningKey.find_first_of(L"\t\n") == wstring::npos) s += L"@running\t" + slot.runningKey + L"\n";
+            continue;
+        }
+        auto& p = slot.pin;
         wstring f[7] = {p.name, p.aumid, p.exe, p.target, p.args, p.workdir, p.iconPath};
         for (auto& x : f) { for (auto& c : x) if (c == L'\t' || c == L'\n') c = L' '; s += x + L"\t"; }
         s += std::to_wstring(p.iconIdx) + L"\n";

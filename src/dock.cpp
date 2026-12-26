@@ -7,6 +7,7 @@ enum Kind { K_APP, K_SEP, K_DIVIDER, K_TRASH }; // K_SEP is the user's own; the 
 struct Item {
     Kind kind = K_APP;
     Pin pin;
+    size_t order = SIZE_MAX; // position at the last save, new windows follow saved items
     bool pinned = false, dying = false;
     vector<HWND> wins;          // front to back
     float appear = 0;           // 0..1, animates in and out
@@ -38,6 +39,7 @@ static struct Dock {
     int x = 0, y = 0;           // window position on screen
     Surface surf;
     vector<ItemPtr> items;
+    std::map<wstring, size_t> runningOrder;
     vector<Overlay> overlays;   // most recently set first, independent of window focus
     vector<DWORD> glass;        // blurred wallpaper behind the dock, along the whole screen edge
     RECT glassAt{};
@@ -56,6 +58,7 @@ static struct Dock {
     POINT pressAt{};            // screen
     int sizeAt = 0;
     float dragX = 0, dragC = 0;
+    size_t dragStart = 0;
     RECT barAt{};               // reserved strip as last requested
     int barEdge = -1;
 } D;
@@ -107,10 +110,24 @@ vector<DockApp> dockApps() {
     return v;
 }
 
+static auto divider() {
+    return std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return i->kind == K_DIVIDER; });
+}
+
 static void persist() {
-    vector<Pin> v;
-    for (auto& i : D.items) if (i->movable() && i->pinned && !i->dying) v.push_back(i->pin);
-    savePins(v);
+    vector<DockSlot> slots;
+    D.runningOrder.clear();
+    for (auto& i : D.items) {
+        if (!i->movable() || i->dying) continue;
+        i->order = slots.size();
+        if (i->pinned) slots.push_back({i->pin, {}});
+        else {
+            wstring key = i->pin.key();
+            D.runningOrder[key] = i->order;
+            slots.push_back({{}, key});
+        }
+    }
+    saveDockLayout(slots);
 }
 
 // ---------- Layout ----------
@@ -336,7 +353,7 @@ void dockRefreshApps() {
             auto f = next.find(i.get());
             vector<HWND> nw = f == next.end() ? vector<HWND>() : std::move(f->second);
             if (nw.size() > i->wins.size()) i->bounce = i->bounce ? min(i->bounce, nowSec() - 100) : 0; // it opened: settle
-            bool dying = !i->pinned && nw.empty();
+            bool dying = !i->pinned && nw.empty() && i != D.press;
             // Keep the latest window order for clicks, even when the dot and badge stay the same.
             if (dying != i->dying || (gP.dots && nw.empty() != i->wins.empty()) || (!overlays.empty() && nw != i->wins)) changed = true;
             i->wins = std::move(nw);
@@ -344,10 +361,15 @@ void dockRefreshApps() {
         }
         alive += !i->dying;
     }
-    if (!fresh.empty()) {
-        size_t at = 0;
-        for (size_t k = 0; k < D.items.size(); k++) if (D.items[k]->movable()) at = k + 1;
-        for (auto& f : fresh) { f->wins = std::move(next[f.get()]); D.items.insert(D.items.begin() + at++, f); alive++; }
+    for (auto& f : fresh) {
+        f->wins = std::move(next[f.get()]);
+        auto saved = D.runningOrder.find(f->pin.key());
+        if (saved != D.runningOrder.end()) f->order = saved->second;
+        auto at = std::find_if(D.items.begin(), D.items.end(), [&](const ItemPtr& i) {
+            return !i->movable() || i->order > f->order;
+        });
+        D.items.insert(at, f);
+        alive++;
     }
     float cell = D.cell;
     if (alive != was) { fitCell(); if (cell != D.cell) place(); }
@@ -571,16 +593,9 @@ static void clicked(const ItemPtr& i, bool newWindow) {
     dockRefreshApps();
 }
 static void setPinned(const ItemPtr& i, bool pin) {
-    if (pin && !i->pinned) {
-        // Keep pinned apps together, ahead of the ones that are only open.
-        auto at = std::find(D.items.begin(), D.items.end(), i);
-        if (at != D.items.end()) D.items.erase(at);
-        size_t k = 0;
-        while (k < D.items.size() && D.items[k]->movable() && D.items[k]->pinned) k++;
-        D.items.insert(D.items.begin() + k, i);
-    }
+    if (pin && std::find(D.items.begin(), D.items.end(), i) == D.items.end()) D.items.insert(divider(), i);
     i->pinned = pin;
-    if (!pin && i->wins.empty()) i->dying = true;
+    i->dying = !pin && i->wins.empty();
     persist();
     dockInvalidate();
 }
@@ -599,10 +614,9 @@ static ItemPtr newSeparator(const Pin& p = Pin()) {
     return i;
 }
 static void addSeparator(const ItemPtr& after) {
-    size_t k = 0, end = 0;
-    while (end < D.items.size() && D.items[end]->movable() && D.items[end]->pinned) end++;
-    k = std::find(D.items.begin(), D.items.end(), after) - D.items.begin() + 1;
-    D.items.insert(D.items.begin() + min(k, end), newSeparator()); // among the pinned apps
+    auto end = divider();
+    auto at = std::find(D.items.begin(), end, after);
+    D.items.insert(at == end ? end : at + 1, newSeparator());
     persist();
     place();
     wake();
@@ -653,9 +667,9 @@ static void dragMove(POINT c) {
     D.dragX = x;
     D.dragC = depth;
     auto& v = D.items;
-    int from = (int)(std::find(v.begin(), v.end(), D.drag) - v.begin()), n = 0;
-    if (from == (int)v.size()) return; // an unpinned app can close during the drag
-    while (n < (int)v.size() && v[n]->movable()) n++;
+    int from = (int)(std::find(v.begin(), v.end(), D.drag) - v.begin());
+    int n = (int)(divider() - v.begin());
+    if (from >= n) return;
     computeLayout();
     int to = from;
     while (to + 1 < n && D.dragX > v[to + 1]->x + v[to + 1]->w / 2) to++;
@@ -676,14 +690,21 @@ static void dragEnd(bool cancel) {
     ItemPtr d = D.drag;
     D.drag = nullptr;
     if (!d) return;
-    bool out = !cancel && draggedOut();
-    if (out) {
+    if (cancel) {
+        auto at = std::find(D.items.begin(), D.items.end(), d);
+        if (at != D.items.end()) {
+            D.items.erase(at);
+            auto end = divider();
+            D.items.insert(D.items.begin() + min(D.dragStart, (size_t)(end - D.items.begin())), d);
+            for (auto& i : D.items) i->slide = 0;
+        }
+        dockInvalidate();
+        return;
+    }
+    if (draggedOut()) {
         d->pinned = false;
         if (d->wins.empty()) { d->dying = true; d->appear = 0.01f; }
-    } else if (!cancel) d->pinned = true;
-    // Whatever was dragged, pinned apps stay ahead of the ones that are only open.
-    auto end = std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return !i->movable(); });
-    std::stable_partition(D.items.begin(), end, [](const ItemPtr& i) { return i->pinned; });
+    } else d->pinned = true;
     persist();
     dockInvalidate();
 }
@@ -784,12 +805,16 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 D.moved = true;
                 // A separator can be dragged along the dock to move it, or across it to resize the dock.
                 if (D.press && D.press->kind == K_SEP && D.grab == G_ITEM && (vertical() ? dx > dy : dy > dx)) D.grab = G_RESIZE;
-                if (D.grab == G_ITEM) { D.drag = D.press; D.dirty = true; }
-                else { D.sizeAt = gP.size; D.live = true; }
+                if (D.grab == G_ITEM) {
+                    D.drag = D.press;
+                    D.dragStart = std::find(D.items.begin(), D.items.end(), D.drag) - D.items.begin();
+                    D.dirty = true;
+                } else { D.sizeAt = gP.size; D.live = true; }
                 D.hot = nullptr;
             }
         }
-        if (D.moved && D.grab == G_RESIZE) resizeTo(p);
+        if (D.drag) dragMove(p);
+        else if (D.moved && D.grab == G_RESIZE) resizeTo(p);
         else if (D.moved && D.grab == G_MOVE) moveTo(p);
         wake();
         return 0;
@@ -806,7 +831,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP: {
         ItemPtr i = D.press;
         bool moved = D.moved || std::abs(p.x - D.pressAt.x) + std::abs(p.y - D.pressAt.y) > 9 * D.s; // a locked dock does not drag
-        if (D.drag) dragMove(p); // the release can arrive before the next frame
+        if (D.drag) dragMove(p);
         endGrab(false);
         ReleaseCapture();
         if (!moved && i && i == itemAt(along(p))) clicked(i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
@@ -827,8 +852,16 @@ void dockCreate() {
     D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
     DragAcceptFiles(D.hwnd, TRUE);
     D.items.clear();
-    for (auto& p : loadPins()) {
+    D.runningOrder.clear();
+    size_t order = 0;
+    for (auto& slot : loadDockLayout()) {
+        if (!slot.runningKey.empty()) {
+            D.runningOrder[slot.runningKey] = order++;
+            continue;
+        }
+        auto& p = slot.pin;
         ItemPtr i = p.aumid == L"@separator" ? newSeparator(p) : std::make_shared<Item>();
+        i->order = order++;
         i->pin = p;
         i->pinned = true;
         D.items.push_back(i);

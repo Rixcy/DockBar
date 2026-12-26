@@ -148,7 +148,9 @@ Entries rank(const wstring& input, const Entries& live, const Entries& apps, con
 // These change between openings. Read the window and app caches on their owning (UI) thread.
 Entries currentItems() {
     Entries v;
-    for (auto& p : loadPins()) {
+    for (auto& slot : loadDockLayout()) {
+        if (!slot.runningKey.empty()) continue;
+        auto& p = slot.pin;
         if (p.aumid == L"@separator" || p.name.empty()) continue;
         v.emplace_back(APP, p.name, p.target, stem(p.exe));
         v.back().pin = std::make_shared<Pin>(std::move(p));
