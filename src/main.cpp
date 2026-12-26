@@ -4,7 +4,8 @@
 
 HINSTANCE gInst;
 HWND gCtl;
-bool gOn = false, gHotkey = false;
+std::atomic<bool> gOn{false};
+bool gHotkey = false;
 
 static UINT sTaskbarCreated;
 static bool sAwake = false, sQuit = false;
@@ -135,12 +136,12 @@ static void trayIcon(bool show) {
 static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG child, DWORD, DWORD) {
     if (obj != OBJID_WINDOW || child != CHILDID_SELF || !h) return;
     if (ev == EVENT_OBJECT_SHOW) {
-        WCHAR c[64] = {};
-        GetClassNameW(h, c, 64);
-        if (!wcscmp(c, L"Shell_TrayWnd") || !wcscmp(c, L"Shell_SecondaryTrayWnd")) { taskbarEnforce(); return; }
+        wstring c = className(h);
+        if (c == L"Shell_TrayWnd" || c == L"Shell_SecondaryTrayWnd") { taskbarEnforce(); return; }
     }
     if (ev != EVENT_OBJECT_DESTROY && GetAncestor(h, GA_ROOT) != h) return;
     if (ev == EVENT_SYSTEM_FOREGROUND) barsForeground(h);
+    if (ev == EVENT_SYSTEM_FOREGROUND || ev == EVENT_OBJECT_SHOW || ev == EVENT_OBJECT_UNCLOAKED) flyoutSeen(h);
     SetTimer(gCtl, T_REFRESH, 90, nullptr);
 }
 static void rebuild() {
@@ -167,13 +168,12 @@ static void checkFullscreen() {
     HWND h = GetForegroundWindow();
     HMONITOR fs = nullptr;
     if (h && IsWindowVisible(h) && !IsIconic(h) && !isDesktopWindow(h)) {
-        WCHAR c[64] = {};
-        GetClassNameW(h, c, 64);
+        wstring c = className(h);
         DWORD pid = 0;
         GetWindowThreadProcessId(h, &pid);
         // Start, Search, Task View and the window switcher can also cover the screen; they are not full-screen apps.
-        bool shell = !wcscmp(c, L"Windows.UI.Core.CoreWindow") || !wcsncmp(c, L"Xaml", 4) || !wcscmp(c, L"MultitaskingViewFrame") ||
-                     !wcscmp(c, L"ForegroundStaging") || pid == GetCurrentProcessId();
+        bool shell = c == L"Windows.UI.Core.CoreWindow" || !c.compare(0, 4, L"Xaml") || c == L"MultitaskingViewFrame" ||
+                     c == L"ForegroundStaging" || pid == GetCurrentProcessId();
         RECT r;
         HMONITOR m = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
         RECT mr = monInfo(m).rcMonitor;

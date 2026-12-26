@@ -5,6 +5,7 @@
 #include <windowsx.h>
 #include <objidl.h>
 #include <algorithm>
+#include <atomic>
 using std::min;
 using std::max;
 #include <gdiplus.h>
@@ -34,7 +35,7 @@ enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT };
 
 extern HINSTANCE gInst;
 extern HWND gCtl;           // hidden controller window
-extern bool gOn;            // dock and menu bar are showing
+extern std::atomic<bool> gOn; // dock and menu bar are showing
 extern bool gHotkey;        // Ctrl+Alt+F12 is ours (another program may already own it)
 
 // ---------- util.cpp ----------
@@ -115,7 +116,9 @@ struct Pin {
     int iconIdx = 0;
     wstring key() const { return lower(!aumid.empty() ? aumid : !exe.empty() ? exe : target); }
 };
+wstring className(HWND h);
 Ident identOf(HWND h);
+bool isCloaked(HWND h);
 bool isAppWindow(HWND h);
 bool isDesktopWindow(HWND h);
 vector<HWND> appWindows();                   // front to back
@@ -179,6 +182,10 @@ void barsForeground(HWND h);
 void barsStatus();                           // poll the clock, battery, sound and network
 void barsHideFor(HMONITOR fullscreenOn);
 void barsCheckWorkArea();
+
+// ---------- flyout.cpp ----------
+void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar
+void flyoutsRestore();                       // Windows does not put every panel back by itself
 
 // ---------- main.cpp ----------
 void turnOn();

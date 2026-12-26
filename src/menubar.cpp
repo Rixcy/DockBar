@@ -457,9 +457,8 @@ void barsForeground(HWND h) {
     else if (r && isAppWindow(r)) {
         sTarget = r;
         sApp = appName(identOf(r));
-        WCHAR c[64] = {};
-        GetClassNameW(r, c, 64);
-        sTerminal = !wcscmp(c, L"CASCADIA_HOSTING_WINDOW_CLASS") || !wcscmp(c, L"ConsoleWindowClass");
+        wstring c = className(r);
+        sTerminal = c == L"CASCADIA_HOSTING_WINDOW_CLASS" || c == L"ConsoleWindowClass";
     } else if (sTarget && (!IsWindow(sTarget) || !IsWindowVisible(sTarget) || IsIconic(sTarget))) { sTarget = nullptr; sApp = L"Desktop"; sTerminal = false; }
     else return; // Start, Search and similar panels keep the current app's name
     static wstring shown;

@@ -37,6 +37,7 @@ void restoreDesktop(bool showTaskbar) {
         regSet(L"TaskbarHidden", 0);
     }
     if (showTaskbar) for (HWND h : trays()) ShowWindow(h, SW_SHOWNOACTIVATE);
+    flyoutsRestore();
 }
 void taskbarEnforce() {
     if (!gOn) return;

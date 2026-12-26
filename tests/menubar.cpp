@@ -5,7 +5,8 @@
 
 HINSTANCE gInst;
 HWND gCtl;
-bool gOn, gHotkey;
+std::atomic<bool> gOn;
+bool gHotkey;
 // The rest of the program, which drawing never calls.
 void openMenu(vector<MenuItem>, POINT, MenuPlace, std::function<void()>) {}
 void closeMenu() {}
@@ -23,6 +24,7 @@ void dockSetHidden(bool) {}
 vector<HWND> appWindows() { return {}; }
 bool isAppWindow(HWND) { return false; }
 bool isDesktopWindow(HWND) { return false; }
+wstring className(HWND) { return {}; }
 Ident identOf(HWND) { return {}; }
 wstring appName(const Ident&) { return {}; }
 void activateWindow(HWND) {}

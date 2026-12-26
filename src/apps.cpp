@@ -9,7 +9,7 @@ static const PROPERTYKEY PK_AUMID = {{0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0
 static const wchar_t* EXPLORER_ID = L"Microsoft.Windows.Explorer";
 static const wchar_t* SETTINGS_ID = L"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
 
-static wstring className(HWND h) { WCHAR c[128] = {}; GetClassNameW(h, c, 128); return c; }
+wstring className(HWND h) { WCHAR c[128] = {}; GetClassNameW(h, c, 128); return c; }
 static wstring storeAumid(IPropertyStore* ps) {
     PROPVARIANT v;
     PropVariantInit(&v);
@@ -68,6 +68,11 @@ bool isDesktopWindow(HWND h) {
     return c == L"Progman" || c == L"WorkerW";
 }
 
+bool isCloaked(HWND h) { // hidden Store apps and windows on other virtual desktops
+    int c = 0;
+    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &c, sizeof c);
+    return c != 0;
+}
 bool isAppWindow(HWND h) {
     if (!IsWindowVisible(h)) return false;
     LONG_PTR ex = GetWindowLongPtrW(h, GWL_EXSTYLE);
@@ -81,9 +86,7 @@ bool isAppWindow(HWND h) {
     DWORD pid = 0;
     GetWindowThreadProcessId(h, &pid);
     if (pid == GetCurrentProcessId()) return false;
-    int cloaked = 0; // hidden Store apps and windows on other virtual desktops
-    DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof cloaked);
-    if (cloaked) return false;
+    if (isCloaked(h)) return false;
     wstring c = className(h);
     static const wchar_t* skip[] = {L"Progman", L"WorkerW", L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"Windows.UI.Core.CoreWindow",
                                     L"XamlExplorerHostIslandWindow", L"TopLevelWindowForOverflowXamlIsland"};

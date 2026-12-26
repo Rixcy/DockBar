@@ -30,11 +30,12 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 - **First run** copies the apps pinned to your Windows taskbar.
 - **Menu bar**: File, Edit, View and Window send the usual Windows shortcuts (such as Ctrl+C) to the app in front, so an
   item does nothing in an app that lacks that shortcut.
-- **Status icons** open Windows Quick Settings, Search, and Notifications. Scroll over the speaker to change the volume.
+- **Status icons** open Windows Quick Settings, Search, and Notifications. Quick Settings and Notifications appear just
+  below the menu bar. Scroll over the speaker to change the volume.
 - **Other apps' tray icons** (OneDrive and so on): Apple menu > Show Windows Taskbar for 10 Seconds.
 - With several monitors, each has a menu bar; the dock is on the main one.
 
 ## Building it yourself
 `./build.sh` with the free MinGW-w64 compiler, then `tests/menubar.sh` to check that the menu bar logo lines up with the
-words. The Inter typeface is included under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no
-network connections.
+words, and `tests/flyout.sh` to check that the Windows panels open below the menu bar. The Inter typeface is included
+under the SIL Open Font License (`assets/Inter-LICENSE.txt`). DockBar makes no network connections.
