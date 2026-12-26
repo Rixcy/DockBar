@@ -27,6 +27,7 @@ struct Overlay {
     }
 };
 enum Grab { G_NONE, G_ITEM, G_RESIZE, G_MOVE };
+struct DragImage { float center, base, width, alpha; };
 
 static struct Dock {
     HWND hwnd = nullptr;
@@ -58,6 +59,9 @@ static struct Dock {
     POINT pressAt{};            // screen
     int sizeAt = 0;
     float dragX = 0, dragC = 0;
+    ItemPtr released;
+    DragImage releaseAt{};
+    DockMotion::Spring landing;
     RECT barAt{};               // reserved strip as last requested
     int barEdge = -1;
 } D;
@@ -239,6 +243,7 @@ static void fitWindow() {
     float shift = (float)(vertical() ? D.y - y : D.x - x); // positions move with the window's start
     D.mouse += shift;
     D.dragX += shift;
+    D.releaseAt.center += shift;
     D.surf.ensure(w, h);
     D.x = x;
     D.y = y;
@@ -283,7 +288,7 @@ static void place() {
 }
 void dockLayout() {
     if (!D.hwnd) return;
-    if (D.edge != gP.edge) { D.hot = nullptr; D.hover = false; D.mag = {}; }
+    if (D.edge != gP.edge) { D.hot = D.released = nullptr; D.hover = false; D.mag = {}; }
     D.edge = gP.edge;
     D.mon = dockMonitor();
     D.mr = monInfo(D.mon).rcMonitor;
@@ -407,6 +412,10 @@ static void bubble(G::Graphics& g, const wstring& text, float x, float c, float 
 }
 static float bounceY(const Item& i, double now) { return (1 - D.hide.value) * D.cell * i.bounce.lift(now); }
 static bool draggedOut() { return D.dragC > gap() + glassH() + D.cell * .5f; }
+static DragImage dragImage() {
+    float w = max(D.cell * 1.08f, D.drag->w), room = draggedOut() ? 34 * D.s : 0;
+    return {D.dragX, min(max(D.dragC - w / 2, 0.f), depth() - w - room), w, draggedOut() ? .6f : 1.f};
+}
 static void drawItem(G::Graphics& g, const Item& i, G::RectF r, float alpha) {
     bool pressed = D.press.get() == &i && D.hover && !D.moved && D.hot == D.press;
     drawIcon(D.surf, iconFor(i), r.X, r.Y, r.Width, alpha, pressed);
@@ -441,7 +450,7 @@ static void render(double now = nowSec()) {
         if (i == D.drag && i->kind == K_APP) continue;
         float x = i->x + i->slide.value, w = i->w;
         if (i->line()) {
-            if (i == D.drag && draggedOut()) continue;
+            if ((i == D.drag && draggedOut()) || (i == D.released && i->dying)) continue;
             bool strong = i == D.hot || i == D.drag || (i == D.press && D.grab == G_RESIZE);
             BYTE a = (BYTE)((strong ? 130 : 66) * i->appear.value);
             G::SolidBrush b(D.light ? G::Color(a, 0, 0, 0) : G::Color(a, 255, 255, 255));
@@ -449,17 +458,26 @@ static void render(double now = nowSec()) {
             g->FillRectangle(&b, box(std::round(x + w / 2 - t / 2), gap() - off + pad, t, gh - 2 * pad));
             continue;
         }
-        G::RectF r = box(x, base + bounceY(*i, now), w, w);
-        drawItem(*g, *i, r, i->appear.value);
+        if (i != D.released) drawItem(*g, *i, box(x, base + bounceY(*i, now), w, w), i->appear.value);
         if (gP.dots && !i->wins.empty()) { G::PointF p = at(x + w / 2, iconBase() - off); dot(*g, p.X, p.Y, 2 * s * min(1.f, i->appear.value), ink); }
+    }
+    // Keep the released icon above its neighbours while they make room for it.
+    if (D.released && !D.released->line()) {
+        const Item& i = *D.released;
+        const auto& start = D.releaseAt;
+        float t = D.landing.value;
+        auto blend = [t](float from, float to) { return to + (from - to) * t; };
+        float x = i.dying ? start.center : blend(start.center, i.x + i.w / 2);
+        float c = i.dying ? start.base : blend(start.base, base + bounceY(i, now));
+        float w = blend(start.width, i.dying ? start.width * .75f : i.w);
+        drawItem(*g, i, box(x - w / 2, c, w, w), i.dying ? start.alpha * t : blend(start.alpha, 1));
     }
     if (D.drag) {
         bool out = draggedOut();
         if (D.drag->kind == K_APP) {
-            float w = D.cell * 1.08f, room = out ? 34 * s : 0, c = min(max(D.dragC - w / 2, 0.f), depth() - w - room); // room for the label
-            G::RectF r = box(D.dragX - w / 2, c, w, w);
-            drawItem(*g, *D.drag, r, out ? .6f : 1);
-            if (out && D.drag->pinned) bubble(*g, L"Remove", D.dragX, c + w - 4 * s);
+            auto image = dragImage();
+            drawItem(*g, *D.drag, box(image.center - image.width / 2, image.base, image.width, image.width), image.alpha);
+            if (out && D.drag->pinned) bubble(*g, L"Remove", image.center, image.base + image.width - 4 * s);
         } else if (out) bubble(*g, L"Remove", D.dragX, min(D.dragC, depth() - 44 * s));
     } else if (D.hot && !D.hot->line() && D.mag.value > .55f && !D.preview && !menuOpen() && D.hide.value < .5f) {
         float alpha = min(1.f, (D.mag.value - .55f) / .35f);
@@ -503,13 +521,16 @@ bool dockTick(double dt) {
     if (was && !over) { D.leftAt = now; D.dirty = true; }
     if (!over && !(menuOpen() && D.menuFor) && D.mag.value <= .55f && D.hot) { D.hot = nullptr; D.dirty = true; }
     if (D.preview) D.mouse = length() / 2;
-    if (D.drag) dragMove(p); // the icons may still be settling under a pointer that has stopped
 
     bool magnify = (over && !D.drag && !sizing) || D.preview;
     if (D.mag.step(magnify ? 1.f : 0.f, 36, dt)) D.dirty = busy = true;
 
     bool wantHide = gP.autoHide && !D.hover && !D.atEdge && !D.drag && !sizing && !D.preview && !(menuOpen() && D.menuFor) && now - D.leftAt > .35;
     if (D.hide.step(wantHide ? 1.f : 0.f, 25, dt)) D.dirty = busy = true;
+    if (D.released && D.landing.step(0, 34, dt)) {
+        if (D.landing.value == 0) D.released = nullptr;
+        D.dirty = busy = true;
+    }
 
     for (size_t k = 0; k < D.items.size();) {
         auto& i = *D.items[k];
@@ -533,6 +554,7 @@ bool dockTick(double dt) {
 #endif
         fitWindow();
         computeLayout();
+        if (D.drag) dragMove(p);
         // The previous frame can be an entire icon behind during a fast sweep.
         if (over && !D.drag && !sizing && !D.preview && !D.menuFor) D.hot = itemAt(D.mouse);
         render(now);
@@ -681,6 +703,14 @@ static void contextMenu(const ItemPtr& i) {
     dockInvalidate();
 }
 
+static void reorder(const std::function<void()>& change) {
+    for (auto& i : D.items) i->slide.value += i->x;
+    change();
+    computeLayout();
+    for (auto& i : D.items) i->slide.value -= i->x;
+    D.drag->slide = {};
+    wake(); // reordering can start a slide after this frame has stepped the springs
+}
 static void dragMove(POINT c) {
     D.dragX = along(c);
     D.dragC = cross(c);
@@ -688,36 +718,28 @@ static void dragMove(POINT c) {
     int from = (int)(std::find(v.begin(), v.end(), D.drag) - v.begin()), n = 0;
     if (from == (int)v.size()) return; // an unpinned app can close during its drag
     while (n < (int)v.size() && v[n]->movable()) n++;
-    computeLayout();
     int to = from;
     while (to + 1 < n && D.dragX > v[to + 1]->x + v[to + 1]->w / 2) to++;
     while (to > 0 && D.dragX < v[to - 1]->x + v[to - 1]->w / 2) to--;
-    if (to != from) {
-        std::map<Item*, float> old;
-        for (auto& i : v) old[i.get()] = i->x + i->slide.value;
-        ItemPtr d = v[from];
+    if (to != from) reorder([&] {
         v.erase(v.begin() + from);
-        v.insert(v.begin() + to, d);
-        computeLayout();
-        for (auto& i : v) i->slide.value = old[i.get()] - i->x;
-        d->slide = {};
-    }
-    dockInvalidate();
+        v.insert(v.begin() + to, D.drag);
+    });
 }
 static void dragEnd(bool cancel) {
-    ItemPtr d = D.drag;
+    D.released = D.drag;
+    D.releaseAt = dragImage();
+    D.landing = {1};
+    if (!cancel) {
+        D.drag->pinned = !draggedOut();
+        D.drag->dying = !D.drag->pinned && D.drag->wins.empty();
+    }
+    // Close a removed icon's gap where it was. Otherwise keep pinned apps ahead of running ones.
+    if (!D.drag->dying) reorder([] {
+        auto end = std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return !i->movable(); });
+        std::stable_partition(D.items.begin(), end, [](const ItemPtr& i) { return i->pinned; });
+    });
     D.drag = nullptr;
-    if (!d) return;
-    bool out = !cancel && draggedOut();
-    if (out) {
-        d->pinned = false;
-        if (d->wins.empty()) { d->dying = true; d->appear = {.01f}; }
-    } else if (!cancel) d->pinned = true;
-    // Whatever was dragged, pinned apps stay ahead of the ones that are only open.
-    auto end = std::find_if(D.items.begin(), D.items.end(), [](const ItemPtr& i) { return !i->movable(); });
-    std::stable_partition(D.items.begin(), end, [](const ItemPtr& i) { return i->pinned; });
-    persist();
-    dockInvalidate();
 }
 
 // ---------- Resizing and moving by hand ----------
@@ -754,7 +776,7 @@ static void endGrab(bool cancel) {
     if (D.press) dockInvalidate();
     D.press = nullptr;
     D.moved = false;
-    if (g == G_ITEM) dragEnd(cancel);
+    if (g == G_ITEM && D.drag) { dragEnd(cancel); persist(); dockInvalidate(); }
     else if (g == G_RESIZE || g == G_MOVE) { D.leftAt = nowSec(); dockLive(false); savePrefs(); settingsRefresh(); dockInvalidate(); }
 }
 
@@ -818,12 +840,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 D.moved = true;
                 // A separator can be dragged along the dock to move it, or across it to resize the dock.
                 if (D.press && D.press->kind == K_SEP && D.grab == G_ITEM && (vertical() ? dx > dy : dy > dx)) D.grab = G_RESIZE;
-                if (D.grab == G_ITEM) D.drag = D.press;
+                if (D.grab == G_ITEM) { D.released = nullptr; D.drag = D.press; }
                 else { D.sizeAt = gP.size; D.live = true; }
                 D.hot = nullptr;
             }
         }
-        if (D.drag) dragMove(p);
+        if (D.drag) D.dirty = true;
         else if (D.moved && D.grab == G_RESIZE) resizeTo(p);
         else if (D.moved && D.grab == G_MOVE) moveTo(p);
         wake();
@@ -840,6 +862,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP: {
         ItemPtr i = D.press;
         bool moved = D.moved || std::abs(p.x - D.pressAt.x) + std::abs(p.y - D.pressAt.y) > 9 * D.s; // a locked dock does not drag
+        if (D.drag) dragMove(p);
         endGrab(false);
         ReleaseCapture();
         if (!moved && i && i == itemAt(along(p))) clicked(i, (GetKeyState(VK_SHIFT) & 0x8000) != 0);
@@ -891,7 +914,7 @@ void dockDestroy() {
     DestroyWindow(h);
     D.items.clear();
     D.overlays.clear();
-    D.hot = D.press = D.drag = D.menuFor = nullptr;
+    D.hot = D.press = D.drag = D.released = D.menuFor = nullptr;
     D.label = {};
     D.surf.release();
 }

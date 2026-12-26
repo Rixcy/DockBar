@@ -58,6 +58,7 @@ static void setupDock(HWND app) {
     for (int art : {201, 207, 202}) {
         auto i = std::make_shared<Item>();
         i->appear = {1};
+        i->pinned = true;
         i->pin.exe = std::to_wstring(art);
         if (art == 207) i->wins = {app};
         D.items.push_back(i);
@@ -180,9 +181,14 @@ int wmain(int argc, wchar_t** argv) {
     D.dragX = target.x + target.w / 2;
     D.dragC = D.cell * .6f;
     auto dragged = frame();
+    dragEnd(false);
+    check(frame() == dragged, "releasing a dragged icon keeps its badge and position on the first frame");
+    D.landing.step(0, 34, .05);
+    auto settling = frame();
+    check(settling != dragged, "the icon moves back into its slot");
     DestroyWindow(app);
-    check(frame() != dragged, "dragging carries the badge with the icon");
-    D.drag = nullptr;
+    check(frame() != settling, "the returning icon carries the badge until the app exits");
+    D.released = nullptr;
     check(frame() == noDots, "an app that exits without clearing leaves no badge");
     if (taskbar) taskbar->Release();
     trayStop();
