@@ -34,6 +34,7 @@ void taskbarHide() {
 }
 void restoreDesktop(bool showTaskbar) {
     cursorRestore();
+    endPeek();
     sPeekUntil = 0;
     if (regGet(L"TaskbarHidden", 0)) {
         showTaskbar = true;

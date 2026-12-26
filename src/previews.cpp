@@ -41,17 +41,23 @@ int lastStart() { return (int)(P.windows.size() - P.cards.size()); }
 
 // Windows 11's native taskbar Peek keeps the target in place, even when minimised.
 // DwmpActivateLivePreview is an optional, undocumented DWM export. Only a click may take focus.
-void peek(HWND target) {
-    if (target == P.peeking) return;
+bool livePreview(HWND target) {
     using Activate = HRESULT (WINAPI*)(BOOL, HWND, HWND, UINT, UINT_PTR);
     static auto activate = (Activate)(void*)GetProcAddress(GetModuleHandleW(L"dwmapi.dll"), MAKEINTRESOURCEA(113));
-    if (!activate) return;
     constexpr UINT windowPeek = 3;
-    if (target && activate(TRUE, target, P.hwnd, windowPeek, 0) == S_OK) {
+    return activate && activate(target != nullptr, target, P.hwnd, windowPeek, 0) == S_OK;
+}
+void peek(HWND target) {
+    if (target == P.peeking) return;
+    if (target && livePreview(target)) {
+        if (!P.peeking) regSet(L"Peeking", 1);
         P.peeking = target;
         return;
     }
-    if (P.peeking) activate(FALSE, nullptr, P.hwnd, windowPeek, 0);
+    if (P.peeking) {
+        livePreview(nullptr);
+        regSet(L"Peeking", 0);
+    }
     P.peeking = nullptr;
 }
 
@@ -296,6 +302,11 @@ LRESULT CALLBACK previewProc(HWND h, UINT m, WPARAM w, LPARAM l) {
 } // namespace
 
 HWND previewWindow() { return P.hwnd; }
+void endPeek() { // a run that was cut off while peeking leaves every other window invisible
+    if (!regGet(L"Peeking", 0)) return;
+    livePreview(nullptr);
+    regSet(L"Peeking", 0);
+}
 
 void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT monitor, float scale, const Backdrop& backdrop) {
     P.side = gP.edge != EDGE_BOTTOM;

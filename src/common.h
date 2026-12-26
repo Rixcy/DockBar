@@ -218,6 +218,7 @@ HWND previewWindow();                        // the non-activating window above 
 void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT monitor, float scale, const Backdrop& backdrop);
 void updatePreviews(const vector<HWND>& windows);
 void closePreviews();
+void endPeek();
 
 // ---------- cursor.cpp ----------
 const wchar_t* cursorName();
