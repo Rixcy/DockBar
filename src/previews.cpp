@@ -322,8 +322,9 @@ void openPreviews(const vector<HWND>& windows, IconPtr icon, POINT anchor, RECT 
     int length = P.side ? monitor.bottom - monitor.top : monitor.right - monitor.left;
     P.s = min({scale, length / (P.side ? 288.f : 368.f), P.depth / (P.side ? 232.f : 168.f)});
     P.first = P.wheel = 0;
-    BOOL disable = TRUE;
-    DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &disable, sizeof disable);
+    BOOL on = TRUE;
+    DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, &on, sizeof on);
+    DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on, sizeof on);
     int round = 2;
     DwmSetWindowAttribute(h, 33, &round, sizeof round);
     P.rounded = SUCCEEDED(DwmGetWindowAttribute(h, 33, &round, sizeof round)) && round == 2;

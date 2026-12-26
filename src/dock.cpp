@@ -1019,8 +1019,6 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void dockCreate() {
     D.hwnd = makeOverlay(L"DockBarDock", proc, nullptr);
-    BOOL keepVisible = TRUE;
-    DwmSetWindowAttribute(D.hwnd, DWMWA_EXCLUDED_FROM_PEEK, &keepVisible, sizeof keepVisible);
     DragAcceptFiles(D.hwnd, TRUE);
     D.items.clear();
     D.runningOrder.clear();

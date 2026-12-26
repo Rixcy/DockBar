@@ -244,5 +244,7 @@ HWND makeOverlay(const wchar_t* cls, WNDPROC proc, void* self) {
     HWND h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls, APP_NAME,
                              WS_POPUP, 0, 0, 1, 1, nullptr, nullptr, gInst, self);
     SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)self);
+    BOOL on = TRUE;
+    DwmSetWindowAttribute(h, DWMWA_EXCLUDED_FROM_PEEK, &on, sizeof on); // stay visible while a preview shows its window
     return h;
 }
