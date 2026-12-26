@@ -54,12 +54,51 @@ static bool checkTiles() {
     return true;
 }
 
+// Magnified icons rarely match a stored size. Edges must stay narrow wherever they land, and flat areas keep their colour.
+static bool checkScaling() {
+    vector<DWORD> half(N * N);
+    for (int i = 0; i < N * N; i++) half[i] = i % N < N / 2 ? 0xff000000 : 0xffffffff;
+    auto edge = finish(half), flat = finish(vector<DWORD>(N * N, 0xff5865f2));
+    auto clear = finish(vector<DWORD>(N * N, 0x60402060));
+    Surface s;
+    s.ensure(340, 340);
+    auto pixel = [&](int x, int y) { return ((DWORD*)s.bits)[y * s.w + x]; };
+    for (float size : {58.f, 96.f, 120.f, 127.f, 144.f, 192.f, 250.f, 320.f}) {
+        int a = (int)(size * .2f), b = (int)(size * .8f);
+        s.clear();
+        drawIcon(s, flat, 4.4f, 4.3f, size);
+        for (int y = a; y < b; y++) for (int x = a; x < b; x++) if (pixel(x, y) != 0xff5865f2) {
+            printf("FAIL: a flat colour changed at %.0f px\n", size);
+            return false;
+        }
+        s.clear();
+        drawIcon(s, clear, 4.4f, 4.3f, size, .8f);
+        for (int y = 0; y < s.h; y++) for (int x = 0; x < s.w; x++) {
+            DWORD p = pixel(x, y);
+            if (max(p & 255, max(p >> 8 & 255, p >> 16 & 255)) > p >> 24) {
+                printf("FAIL: a translucent icon is not premultiplied at %.0f px\n", size);
+                return false;
+            }
+        }
+        float soft = 0; // grey beside the edge, in pixels, averaged over positions between two pixels
+        for (int k = 0; k < 16; k++) {
+            s.clear();
+            drawIcon(s, edge, 4 + k / 16.f, 4, size);
+            for (int x = a + 5; x < b; x++) { int v = pixel(x, (int)size / 2) & 255; soft += min(v, 255 - v) / 127.5f / 16; }
+        }
+        printf("Edge softness at %.0f px: %.2f\n", size, soft);
+        // Averaging whole pixels would give 0.5. Only an icon larger than its artwork may be softer.
+        if (soft > (size > N ? .6f : .46f)) { puts("FAIL: edges blur when an icon is magnified"); return false; }
+    }
+    return true;
+}
+
 int wmain() {
     ULONG_PTR token;
     G::GdiplusStartupInput in;
     if (G::GdiplusStartup(&token, &in, nullptr) != G::Ok) return 1;
 
-    if (!checkTiles()) return 1;
+    if (!checkTiles() || !checkScaling()) return 1;
 
     // A small icon with a soft edge, surrounded by the translucent frame Windows
     // adds when the program has no high-resolution image.

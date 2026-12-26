@@ -130,7 +130,7 @@ wstring wallpaperSignature();
 // ---------- icons.cpp ----------
 struct IconSet {
     static constexpr int levels = 4;
-    vector<DWORD> mip[levels]; // 256, 128, 64, 32 px, premultiplied. Badges start at 128.
+    vector<DWORD> mip[levels]; // 256, 128, 64, 32 px, premultiplied
 };
 struct IconReq { wstring key, aumid, exe, iconPath; int iconIdx = 0, style = -1, gen = 0; }; // style -1: the chosen one
 struct IconResult { wstring key; int style, gen; std::shared_ptr<IconSet> icon; };

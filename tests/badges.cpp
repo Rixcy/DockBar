@@ -65,6 +65,28 @@ static void checkBadgeTypes() {
     check(!badge(), "a red square stays square");
 }
 
+// A 16 px mark is enlarged several times under the pointer. It needs a clean outline, with no haze over the red.
+static void checkBadgeEdges() {
+    for (auto text : {L"1", L"3", L"12"}) {
+        HICON icon = countIcon(text);
+        auto badge = dockBadge(smallIcon(icon, false));
+        DestroyIcon(icon);
+        if (!badge) { check(false, "a small count gets a badge"); return; }
+        Surface s;
+        s.ensure(100, 100);
+        s.clear();
+        drawIcon(s, badge, 2.4f, 2.3f, 90);
+        int solid = 0, soft = 0;
+        for (int y = 26; y < 62; y++) for (int x = 24; x < 78; x++) {
+            int green = ((DWORD*)s.bits)[y * s.w + x] >> 8 & 255; // 65 on the red face, 255 on the mark
+            if (green > 240) solid++;
+            else if (green > 72) soft++;
+        }
+        printf("Badge %ls: %d solid and %d soft pixels\n", text, solid, soft);
+        check(solid > 60 && soft < solid, "a magnified count has clean edges");
+    }
+}
+
 // A flat Windows-style chat icon exercises the same path as an installed app.
 static IconPtr chatIcon() {
     auto b = newBmp(N);
@@ -135,6 +157,7 @@ int wmain(int argc, wchar_t** argv) {
     G::GdiplusStartup(&token, &in, nullptr);
     initFonts();
     checkBadgeTypes();
+    checkBadgeEdges();
     auto window = [](const wchar_t* cls) {
         return CreateWindowExW(0, cls, L"Sample", WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, nullptr, nullptr, gInst, nullptr);
     };
@@ -173,10 +196,11 @@ int wmain(int argc, wchar_t** argv) {
         originalBand = (WNDPROC)SetWindowLongPtrW(band, GWLP_WNDPROC, (LONG_PTR)observeBand);
         if (!originalBand) { puts("Could not observe the test taskband"); return 2; }
     }
+    int failed = failures;
     set(app, L"3");
     if (probeWine) {
         SetWindowLongPtrW(band, GWLP_WNDPROC, (LONG_PTR)originalBand);
-        if (!failures && !receivedOverlay) {
+        if (failures == failed && !receivedOverlay) {
             puts("SKIP  Wine accepted SetOverlayIcon without delivery. Testing direct taskband messages.");
             messages = true;
             set(app, L"3");
