@@ -195,6 +195,24 @@ const spy = new IntersectionObserver(list => {
 }, { rootMargin: '-45% 0px -45%' })
 for (const i of live.items) if (i.icon?.hash && i.icon.host === location.host) spy.observe($(i.icon.hash))
 
+// The desktop and the dock example are two crops of one 16:10 wallpaper. Measure the endpoints
+// in layout coordinates, unaffected by the scroll animation or by landing halfway down the page.
+const main = $('main'), hero = $('.hero'), example = $('#dock'), strip = $('.strip')
+if (CSS.supports('animation-timeline: scroll(root)') && CSS.supports('animation-range: 0px 100px')) {
+	const cover = el => Math.max(el.offsetWidth, el.offsetHeight * 1.6)
+	const frame = () => {
+		const travel = $('.specimen').offsetTop + strip.offsetHeight
+		example.style.setProperty('--travel', travel + 'px')
+		example.style.setProperty('--desktop', hero.offsetHeight + 'px')
+		example.style.setProperty('--zoom', cover(hero) / cover(strip))
+		// Leave room for the fixed dock and its magnified icons as the example rises.
+		main.classList.toggle('fold', Math.min(innerHeight, hero.offsetHeight) >= travel + ZOOM + PAD)
+		backdrop()
+	}
+	new ResizeObserver(frame).observe(example)
+	addEventListener('resize', frame)
+}
+
 // Glass over the hills, solid over text, with writing to suit how bright the result is, as src/menubar.cpp and src/dock.cpp do.
 const BEHIND = { // the wallpaper's colours along the top and bottom of a wide window, and the page's own
 	light: { sky: [151, 196, 240], hills: [105, 183, 70], paper: [238, 244, 245] },
@@ -206,9 +224,11 @@ const linear = v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2
 const againstWhite = ([r, g, b]) => 1.05 / (.2126 * linear(r) + .7152 * linear(g) + .0722 * linear(b) + .05) // WCAG contrast
 let tint = [250, 250, 250]
 function backdrop() {
-	const hero = $('.hero').getBoundingClientRect(), footer = $('footer').getBoundingClientRect(), page = BEHIND[root.dataset.theme]
-	const over = (y, part) => footer.top <= y ? BEHIND.dark[part] : page[hero.bottom < y ? 'paper' : part]
-	const top = over(28, 'sky'), low = over(innerHeight - 40, 'hills')
+	const sky = hero.getBoundingClientRect(), footer = $('footer').getBoundingClientRect(), page = BEHIND[root.dataset.theme]
+	const folding = !calm.matches && main.classList.contains('fold')
+	const over = (y, part, end) => footer.top <= y ? BEHIND.dark[part] : page[end < y ? 'paper' : part]
+	const top = over(28, 'sky', folding ? sky.bottom - sky.height / 2 : sky.bottom)
+	const low = over(innerHeight - 40, 'hills', folding ? strip.getBoundingClientRect().bottom : sky.bottom)
 	const above = top === page.paper && !touched.has('barClear'), below = low === page.paper && !touched.has('dockClear')
 	// With the automatic theme, the bar's glass goes light or dark to suit what's behind it.
 	const bar = F.look.value !== 'auto' ? tint : bright(top) < .6 ? [28, 28, 30] : [250, 250, 250]
