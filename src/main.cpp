@@ -297,6 +297,11 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_SPOTLIGHT: if (gOn && macKeysOn()) toggleSpotlight(); return 0;
     case WM_ICON_READY: iconArrived((IconResult*)l); dockInvalidate(); settingsRefresh(); spotlightRefresh(); return 0;
+    case WM_UPDATE_READY: {
+        std::unique_ptr<UpdateResult> result((UpdateResult*)l);
+        settingsUpdateReady(std::move(*result));
+        return 0;
+    }
     case WM_FILE_PICKED: {
         std::unique_ptr<FilePick> p((FilePick*)l);
         if (p->path.empty()) return 0;

@@ -19,7 +19,7 @@
    trust it, choose **More info**, then **Run anyway**.
 3. Choose **OK**. Your dock and menu bar appear, with the Settings window open. From then on, DockBar starts with Windows.
 
-DockBar doesn't need admin rights, and it never goes online. It installs to `%LOCALAPPDATA%\Programs\DockBar`. If Smart
+DockBar doesn't need admin rights. It installs to `%LOCALAPPDATA%\Programs\DockBar`. If Smart
 App Control is on, Windows may block DockBar without offering a way round it.
 
 ## Get your taskbar back
@@ -104,7 +104,13 @@ Choose **DockBar Settings…** from the Apple menu, right-click the dock, or ope
 | Appearance | Eight themes, dock and menu bar transparency, and the Windows cursor |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
-| General | Whether DockBar starts with Windows, and a reset |
+| General | Update checks, starting with Windows, and a reset |
+
+### Check for updates
+
+In **General**, choose **Check for Updates** next to the version number. DockBar only contacts GitHub when you ask
+it to check. If a newer version is available, choose **View Release on GitHub** to read the changes and download
+`DockBar.exe`. Open the download to install it.
 
 ## Mac keyboard shortcuts
 

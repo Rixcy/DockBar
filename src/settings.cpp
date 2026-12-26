@@ -24,6 +24,7 @@ static struct Win {
     wstring hot, press, focus;
     bool keys = false, dragging = false;     // keys: show the focus ring
     bool menu = false;
+    UpdateResult update{UpdateStatus::Idle};
     float scroll = 0, content = 0;           // logical pixels
     std::map<wstring, float> anim;           // switch positions
     bool animating = false;
@@ -165,15 +166,13 @@ struct Paint {
             add(wstring(L"g:") + label + names[i], q).click = [set, i] { set(i); };
         }
     }
-    void button(const wchar_t* label, const wchar_t* sub, const wstring& caption, std::function<void()> f, bool menu = false) {
-        G::RectF r = row(label, sub);
+    void action(G::RectF r, const wstring& id, const wstring& caption, std::function<void()> f, bool menu = false) {
         if (!draw) return;
-        wstring id = wstring(L"b:") + label;
         float bw = width(caption, F_TEXT, 12) + (menu ? 42 : 26);
         G::RectF q(r.GetRight() - bw, r.Y + r.Height / 2 - 14, bw, 28);
         fill(q, 7, c.track);
-        if (hot(id)) fill(q, 7, c.line);
-        text(caption, F_TEXT, 12, c.text, menu ? G::RectF(q.X + 12, q.Y, q.Width - 30, q.Height) : q, menu ? G::StringAlignmentNear : G::StringAlignmentCenter);
+        if (f && hot(id)) fill(q, 7, c.line);
+        text(caption, F_TEXT, 12, f ? c.text : c.sub, menu ? G::RectF(q.X + 12, q.Y, q.Width - 30, q.Height) : q, menu ? G::StringAlignmentNear : G::StringAlignmentCenter);
         if (menu) {
             G::Pen p(c.sub, 1.5f);
             float cx = q.GetRight() - 14, cy = q.Y + 14;
@@ -181,7 +180,10 @@ struct Paint {
             g.DrawLines(&p, up, 3);
             g.DrawLines(&p, dn, 3);
         }
-        add(id, q).click = f;
+        if (f) add(id, q).click = std::move(f);
+    }
+    void button(const wchar_t* label, const wchar_t* sub, const wstring& caption, std::function<void()> f, bool menu = false) {
+        action(row(label, sub), wstring(L"b:") + label, caption, std::move(f), menu);
     }
     void scene(G::RectF q) { // a small desktop: DockBar's own wallpaper, simplified
         G::GraphicsPath path;
@@ -416,13 +418,43 @@ static void pageIcons(Paint& p) {
     p.note(L"Click an app to give it your own picture. PNG, ICO and JPG files work. Square pictures are cut to the Mac shape; pictures with a clear "
            L"background keep their own.", 2);
 }
+void settingsUpdateReady(UpdateResult result) {
+    W.update = std::move(result);
+    settingsRefresh();
+}
+static void startUpdateCheck() {
+    if (W.update.status == UpdateStatus::Checking) return;
+    W.update = {UpdateStatus::Checking};
+    // The controller outlives Settings, which can be closed and reopened during the request.
+    if (!TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE, void*) {
+        auto* result = new UpdateResult(checkForUpdates());
+        if (!PostMessageW(gCtl, WM_UPDATE_READY, 0, (LPARAM)result)) delete result;
+    }, nullptr, nullptr)) W.update = {UpdateStatus::Failed};
+}
 static void pageGeneral(Paint& p) {
     WCHAR exe[2048] = {};
     GetModuleFileNameW(nullptr, exe, 2048);
     const float big = 64 * 256 / 210.f; // the drawing fills 210 of its 256 pixels
     p.icon(findIcon({L"@dockbar", L"", exe, L"", 0}), p.x + 4 - (big - 64) / 2, p.y - (big - 64) / 2, big);
     p.text(L"DockBar", F_BOLD, 22, p.c.text, G::RectF(p.x + 84, p.y + 10, 300, 28));
-    p.text(L"Version " APP_VERSION, F_TEXT, 12, p.c.sub, G::RectF(p.x + 84, p.y + 37, 300, 18));
+    wstring version = wstring(L"Version ") + APP_VERSION;
+    const wchar_t* caption = L"Check for Updates";
+    void (*action)() = startUpdateCheck;
+    switch (W.update.status) {
+    case UpdateStatus::Idle: break;
+    case UpdateStatus::Checking: caption = L"Checking\u2026"; action = nullptr; break;
+    case UpdateStatus::Current: version += L"  \u00b7  Up to date"; break;
+    case UpdateStatus::Available:
+        version += L"  \u00b7  " + W.update.version + L" is available";
+        caption = L"View Release on GitHub";
+        action = viewRelease;
+        break;
+    case UpdateStatus::Missing: version += L"  \u00b7  No public release found on GitHub"; caption = L"Check Again"; break;
+    case UpdateStatus::Failed: version += L"  \u00b7  Couldn\u2019t check for updates"; caption = L"Try Again"; break;
+    }
+    float room = p.w - 84 - 14 - Paint::width(caption, F_TEXT, 12) - 38;
+    p.text(version, F_TEXT, 12, p.c.sub, G::RectF(p.x + 84, p.y + 37, room, 18));
+    p.action(G::RectF(p.x + 14, p.y, p.w - 28, 64), L"b:Updates", caption, action);
     p.y += 84;
     p.begin();
     p.toggle(L"DockBar", L"Turning it off brings the Windows taskbar back", gOn, [](bool v) { v ? turnOn() : turnOff(); }, true);
@@ -644,6 +676,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE: DestroyWindow(h); return 0;
     case WM_DESTROY:
         W.hwnd = nullptr;
+        if (W.update.status != UpdateStatus::Checking) W.update = {UpdateStatus::Idle};
         W.surf.release();
         closeMenu();
         SetTimer(gCtl, 1, 90, nullptr); // the dock forgets the window

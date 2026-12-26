@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "dockbar-version.h"
 1 ICON "../assets/DockBar.ico"
 1 RT_MANIFEST "app.manifest"
 101 RCDATA "../assets/Inter-Medium.ttf"
@@ -20,15 +21,15 @@
 215 RCDATA "icons/bin-empty.png"
 216 RCDATA "icons/bin-full.png"
 1 VERSIONINFO
-FILEVERSION 2,0,0,0
-PRODUCTVERSION 2,0,0,0
+FILEVERSION DOCKBAR_VERSION_NUM
+PRODUCTVERSION DOCKBAR_VERSION_NUM
 BEGIN
   BLOCK "StringFileInfo" BEGIN
     BLOCK "040904b0" BEGIN
       VALUE "FileDescription", "DockBar"
       VALUE "ProductName", "DockBar"
-      VALUE "FileVersion", "2.0"
-      VALUE "ProductVersion", "2.0"
+      VALUE "FileVersion", DOCKBAR_VERSION
+      VALUE "ProductVersion", DOCKBAR_VERSION
       VALUE "OriginalFilename", "DockBar.exe"
     END
   END
