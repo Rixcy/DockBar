@@ -213,10 +213,21 @@ static int run() {
     trayPoll();
 
     check(FindWindowW(L"Shell_TrayWnd", nullptr) != real && explorerTray() == real, "DockBar listens in front of Explorer and still finds the real taskbar");
+
+    // Explorer's taskbar can come back in front just as programs answer DockBar's start. Then only Explorer hears them.
+    ask(hBlue, DO_DELETE);
+    SetWindowPos(real, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ask(hBlue, RegisterWindowMessageW(L"TaskbarCreated"));
+    bool unheard = !named(trayIcons(), L"Blue sample");
+    trayPoll();
+    pump(100);
+    trayPoll();
+    pump(500);
+    check(unheard && named(trayIcons(), L"Blue sample"), "an icon that only Explorer heard about is asked for again");
     auto all = trayIcons();
     check(named(all, L"Blue sample") && named(all, L"White sample"), "icons added before DockBar started are listed");
     for (auto& a : ahk) check(named(all, a.c_str()), ("AutoHotkey script is listed: " + std::string(a.begin(), a.end())).c_str());
-    check(ask(hBlue, ASK_RESULT) == 1, "a program adding its icon again is told it worked");
+    check(ask(hBlue, ASK_RESULT) == 1 && ask(hWhite, ASK_RESULT) == 1, "a program adding its icon again is told it worked");
     check(ask(real, ASK_COUNT) == before, "Explorer keeps every icon, with no duplicates");
     check(ask(hBlue, ASK_TASKBAR), "another program can still ask where the taskbar is");
     auto *b0 = named(all, L"Blue sample"), *w0 = named(all, L"White sample");
