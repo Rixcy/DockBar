@@ -23,7 +23,7 @@ using std::vector;
 using std::wstring;
 
 #define APP_NAME L"DockBar"
-#define APP_VERSION L"2.0"
+extern const wchar_t APP_VERSION[];
 
 enum {
     WM_ICON_READY = WM_APP + 1, // lParam = IconResult*
@@ -31,7 +31,8 @@ enum {
     WM_TRAY,                    // tray icon callback
     WM_TRASH_STATE,             // wParam = recycle bin has items
     WM_COMMAND_LINE,            // wParam = Cmd, sent by a second copy of the program
-    WM_FILE_PICKED              // lParam = FilePick*, from the file picker's thread
+    WM_FILE_PICKED,             // lParam = FilePick*, from the file picker's thread
+    WM_UPDATE_READY             // lParam = UpdateResult*
 };
 enum Timer { T_REFRESH = 1, T_SLOW, T_FAST, T_REBUILD, T_WALL, T_TRAY, T_MENU }; // all on the controller window
 enum Cmd { CMD_ON = 1, CMD_OFF, CMD_TOGGLE, CMD_QUIT, CMD_SETTINGS };
@@ -272,9 +273,16 @@ void macKeysStop();
 void flyoutSeen(HWND h);                     // a window appeared; if it is a Windows panel, move it under the menu bar
 void flyoutsRestore();                       // Windows does not put every panel back by itself
 
+// ---------- update.cpp ----------
+enum class UpdateStatus { Idle, Checking, Current, Available, Missing, Failed };
+struct UpdateResult { UpdateStatus status; wstring version; };
+UpdateResult checkForUpdates();
+void viewRelease();
+
 // ---------- settings.cpp ----------
 void showSettings();
 void settingsRefresh();                      // something it shows changed elsewhere
+void settingsUpdateReady(UpdateResult result);
 
 // ---------- main.cpp ----------
 void turnOn();
