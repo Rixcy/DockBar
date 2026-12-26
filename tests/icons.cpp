@@ -16,10 +16,50 @@ static Bmp shellBitmap(const vector<DWORD>& image) {
     return fromHBitmap(s.bmp);
 }
 
+static bool checkTiles() {
+    // The same two colours can be an app logo or the user's chosen photo.
+    const DWORD blue = 0xff5865f2;
+    vector<DWORD> image(N * N, blue);
+    for (int y = 72; y < 184; y++) for (int x = 48; x < 208; x++) image[y * N + x] = 0xffffffff;
+    auto src = fromPixels(image, N, N);
+    auto tile = makeTile(src.get(), false), plain = makePlain(src.get()), photo = makeCustom(src.get());
+    if (!tile || !plain || !photo) return false;
+    auto at = [](const IconPtr& i, int x, int y) { return i->mip[0][y * N + x]; };
+    auto red = [&](int x, int y) { return (int)(at(tile, x, y) >> 16 & 255); };
+    if (red(128, 50) <= red(128, 204) + 12 || red(128, 95) <= red(128, 165) + 15 ||
+        red(60, 128) < 200 || red(42, 128) > 150) {
+        puts("FAIL: flat artwork should have a prominent white mark and softer light below");
+        return false;
+    }
+    if (at(plain, 128, 50) != blue || at(photo, 128, 50) != blue || at(photo, 128, 155) != 0xffffffff) {
+        puts("FAIL: Windows icons and custom pictures should keep their original colours");
+        return false;
+    }
+    // A coloured detail in the logo must survive even if the rim is uniform.
+    for (int y = 110; y < 146; y++) for (int x = 110; x < 146; x++) image[y * N + x] = 0xff32ca79;
+    src = fromPixels(image, N, N);
+    auto colour = makeTile(src.get(), true);
+    if (!colour || at(colour, 128, 128) != 0xff32ca79 || at(colour, 128, 50) != blue) {
+        puts("FAIL: multicolour artwork should keep the original mark and background");
+        return false;
+    }
+    auto mono = toMono(tile);
+    for (auto& mip : mono->mip) for (DWORD p : mip) {
+        if ((p & 255) != (p >> 8 & 255) || (p & 255) != (p >> 16 & 255) || (p & 255) > (p >> 24)) {
+            puts("FAIL: monochrome tiles should stay grey and premultiplied at every size");
+            return false;
+        }
+    }
+    puts("Flat logos lit, custom and multicolour art preserved, monochrome edges clean");
+    return true;
+}
+
 int wmain() {
     ULONG_PTR token;
     G::GdiplusStartupInput in;
     if (G::GdiplusStartup(&token, &in, nullptr) != G::Ok) return 1;
+
+    if (!checkTiles()) return 1;
 
     // A small icon with a soft edge, surrounded by the translucent frame Windows
     // adds when the program has no high-resolution image.
