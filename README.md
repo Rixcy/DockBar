@@ -133,6 +133,11 @@ That makes `DockBar.exe`. Run it with `--portable` to try it without installing.
 The scripts in `tests` check a build. Run them on Windows, except `tests/run.sh`, which checks the Mac keyboard shortcuts
 under Wine.
 
+You can also run `RUNNER=wine tests/menubar.sh` and `RUNNER=wine tests/badges.sh` after building. The badge test
+tries `SetOverlayIcon` first. If Wine reports success without sending the badge, the test prints a skip for API delivery
+and runs the same checks with direct taskband messages. Use `--api` to require API delivery or `--messages` to test
+the messages alone. Windows requires API delivery by default.
+
 The program is in `src`, the icon, wallpaper and fonts are in `assets`, and the website is in `docs`.
 
 ## Licence
