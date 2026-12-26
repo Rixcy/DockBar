@@ -16,6 +16,11 @@ static struct Menu {
 MenuItem menuSep() { MenuItem m; m.sep = true; return m; }
 bool menuOpen() { return M.hwnd != nullptr; }
 
+static float trailingWidth(const MenuItem& item, float s) {
+    if (item.preview) return 24 * s;
+    return item.key.empty() ? 0 : textWidth(item.key, F_TEXT, 13 * s) + 12 * s;
+}
+
 static void render() {
     bool dark = darkTheme();
     float s = M.s, w = (float)M.surf.w, h = (float)M.surf.h, mg = (float)M.margin;
@@ -64,9 +69,10 @@ static void render() {
             G::PointF q[3] = {{cx, cy}, {cx + 3 * s, cy + 3.4f * s}, {cx + 8 * s, cy - 4 * s}};
             g->DrawLines(&pen, q, 3);
         }
-        float kw = it.key.empty() ? 0 : textWidth(it.key, F_TEXT, 13 * s) + 12 * s;
+        float kw = trailingWidth(it, s);
         drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + 20 * s, r.Y, r.Width - 30 * s - kw, r.Height));
-        if (kw) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
+        if (it.preview) it.preview(*g, r);
+        else if (kw) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
                          G::RectF(r.GetRight() - 10 * s - kw, r.Y, kw, r.Height), G::StringAlignmentFar);
     }
     g.reset();
@@ -114,7 +120,7 @@ void openMenu(vector<MenuItem> items, POINT a, MenuPlace place, std::function<vo
     float s = M.s = dpiScale(mon);
     float wide = 120 * s;
     for (auto& it : items)
-        if (!it.sep) wide = max(wide, textWidth(it.text, F_TEXT, 13 * s) + (it.key.empty() ? 0 : textWidth(it.key, F_TEXT, 13 * s) + 34 * s));
+        if (!it.sep) wide = max(wide, textWidth(it.text, F_TEXT, 13 * s) + trailingWidth(it, s) + (it.key.empty() ? 0 : 22 * s));
     wide = min(wide + 44 * s, 420 * s);
     M.margin = (int)(16 * s);
     float pad = 5 * s, y = M.margin + pad;

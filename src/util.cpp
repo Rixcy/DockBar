@@ -186,7 +186,9 @@ DWORD regGet(const wchar_t* name, DWORD def) {
     if (RegGetValueW(HKEY_CURRENT_USER, KEY, name, RRF_RT_REG_DWORD, nullptr, &v, &n)) return def;
     return v;
 }
-void regSet(const wchar_t* name, DWORD v) { RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD, &v, sizeof v); }
+bool regSet(const wchar_t* name, DWORD v) {
+    return RegSetKeyValueW(HKEY_CURRENT_USER, KEY, name, REG_DWORD, &v, sizeof v) == ERROR_SUCCESS;
+}
 
 void openUri(const wchar_t* uri, const wchar_t* args) { ShellExecuteW(nullptr, nullptr, uri, args, nullptr, SW_SHOWNORMAL); }
 

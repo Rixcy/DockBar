@@ -1,0 +1,96 @@
+#define OEMRESOURCE
+#include "common.h"
+
+// The tip is the click point. Use the same outline for the menu samples and the system arrow.
+static bool drawArrow(G::Graphics& g, float x, float y, float scale) {
+    G::PointF points[] = {{0, 0}, {0, 19}, {5, 14.3f}, {9, 23.5f}, {13, 21.8f}, {9, 12.8f}, {16, 12.8f}};
+    for (auto& p : points) {
+        p.X = x + p.X * scale;
+        p.Y = y + p.Y * scale;
+    }
+    G::Pen edge(G::Color::White, 2.6f * scale);
+    edge.SetLineJoin(G::LineJoinRound);
+    G::SolidBrush fill(G::Color::Black);
+    return g.DrawPolygon(&edge, points, ARRAYSIZE(points)) == G::Ok &&
+           g.FillPolygon(&fill, points, ARRAYSIZE(points)) == G::Ok;
+}
+
+static HCURSOR makeArrow(int side) {
+    Surface image;
+    image.ensure(side, side);
+    if (!image.bits) return nullptr;
+    image.clear();
+    float scale = side / 32.f;
+    DWORD tip = (DWORD)(2 * scale + .5f);
+    if (!drawArrow(*image.gfx(), tip + .5f, tip + .5f, scale)) return nullptr;
+
+    HBITMAP mask = CreateBitmap(side, side, 1, 1, nullptr);
+    if (!mask) return nullptr;
+    // CreateIconIndirect copies the bitmaps and needs both deselected.
+    SelectObject(image.dc, image.old);
+    ICONINFO info{FALSE, tip, tip, mask, image.bmp};
+    HCURSOR cursor = CreateIconIndirect(&info);
+    DeleteObject(mask);
+    return cursor;
+}
+
+static const struct {
+    const wchar_t* label;
+    int side;
+} styles[] = {
+    {L"Windows Cursor", 0},
+    {L"Mac Cursor", 32},
+    {L"Large Mac Cursor", 44},
+    {L"Extra Large Mac Cursor", 56}
+};
+
+static DWORD preference() {
+    DWORD style = regGet(L"CursorStyle", 0);
+    return style < ARRAYSIZE(styles) ? style : 0;
+}
+
+// Only reload the user's saved scheme if DockBar took over the arrow.
+bool cursorRestore() {
+    if (!regGet(L"CursorActive", 0)) return true;
+    if (!SystemParametersInfoW(SPI_SETCURSORS, 0, nullptr, 0)) return false;
+    return regSet(L"CursorActive", 0);
+}
+
+static bool apply(DWORD style) {
+    if (!style) return cursorRestore();
+    HCURSOR arrow = makeArrow(MulDiv(styles[style].side, GetDpiForSystem(), 96));
+    if (!arrow) return false;
+    // Leave the watchdog a recovery marker before Windows takes ownership of the handle.
+    DWORD previous = regGet(L"CursorActive", 0);
+    if (!regSet(L"CursorActive", style)) {
+        DestroyCursor(arrow);
+        return false;
+    }
+    if (SetSystemCursor(arrow, OCR_NORMAL)) return true;
+    regSet(L"CursorActive", previous);
+    return false;
+}
+
+void cursorStart() {
+    if (!apply(preference())) cursorRestore();
+}
+
+void addCursorOptions(vector<MenuItem>& items) {
+    DWORD active = regGet(L"CursorActive", 0);
+    for (DWORD i = 0; i < ARRAYSIZE(styles); ++i) {
+        MenuItem item;
+        item.text = styles[i].label;
+        item.checked = active == i;
+        item.fn = [i] {
+            if (!apply(i))
+                MessageBoxW(gCtl, L"Windows could not change the cursor.", APP_NAME, MB_ICONWARNING | MB_TOPMOST);
+            else if (!regSet(L"CursorStyle", i))
+                MessageBoxW(gCtl, L"DockBar could not save the cursor choice for next time.", APP_NAME, MB_ICONWARNING | MB_TOPMOST);
+        };
+        if (i) item.preview = [i](G::Graphics& g, G::RectF r) {
+            float s = r.Height / 24, scale = s * styles[i].side / 72.f;
+            drawArrow(g, r.GetRight() - 18 * s - 8 * scale, r.Y + r.Height / 2 - 11.75f * scale, scale);
+        };
+        items.push_back(std::move(item));
+    }
+}

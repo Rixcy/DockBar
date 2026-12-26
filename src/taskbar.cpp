@@ -28,13 +28,15 @@ void taskbarHide() {
     setTrayState(ABS_AUTOHIDE); // gives up the taskbar's reserved strip of screen
     for (HWND h : trays()) ShowWindow(h, SW_HIDE);
 }
-void taskbarRestore() {
+void restoreDesktop(bool showTaskbar) {
+    cursorRestore();
     sPeekUntil = 0;
     if (regGet(L"TaskbarHidden", 0)) {
+        showTaskbar = true;
         setTrayState(regGet(L"TaskbarState", 0));
         regSet(L"TaskbarHidden", 0);
     }
-    for (HWND h : trays()) ShowWindow(h, SW_SHOWNOACTIVATE);
+    if (showTaskbar) for (HWND h : trays()) ShowWindow(h, SW_SHOWNOACTIVATE);
 }
 void taskbarEnforce() {
     if (!gOn) return;
@@ -85,7 +87,7 @@ void appbarRemove(HWND h) {
     RemovePropW(h, L"DockBarAppbar");
 }
 
-// ---------- Safety net: a tiny second process that restores the taskbar if this one dies ----------
+// ---------- Safety net: a tiny second process that restores the desktop if this one dies ----------
 void watchdogStart() {
     if (sDog && WaitForSingleObject(sDog, 0) == WAIT_TIMEOUT) return;
     if (sDog) CloseHandle(sDog);
@@ -106,6 +108,6 @@ int watchdogMain(DWORD pid) {
     if (p) WaitForSingleObject(p, INFINITE);
     Sleep(300);
     // Another copy may have taken over already, for example during an update.
-    if (regGet(L"TaskbarHidden", 0) && !FindWindowW(L"DockBarController", nullptr)) taskbarRestore();
+    if (!FindWindowW(L"DockBarController", nullptr)) restoreDesktop();
     return 0;
 }

@@ -1,6 +1,6 @@
 # DockBar
 
-A Mac-style dock and menu bar for Windows 11. It changes nothing else on the desktop.
+A Mac-style dock and menu bar for Windows 11. You can also switch to a Mac-style arrow while DockBar is on.
 
 ## Install
 1. Unzip, then double-click `DockBar.exe` and choose OK.
@@ -16,13 +16,17 @@ Any one of these:
 - Start menu > **Turn off DockBar**.
 
 It stays off after a restart until you turn it on again (click its icon by the clock).
-If DockBar crashes or is closed in Task Manager, a small helper restores the taskbar.
+If DockBar crashes or is closed in Task Manager, a small helper restores the taskbar and cursor.
 To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 
 ## Using it
 - **Dock**: click to open, switch, or minimise. Drag to reorder. Drag up and out to remove. Right-click for windows,
   Keep in Dock and Quit. Drop a program or shortcut on it to pin it. Right-click the thin divider for icon size,
   magnification and auto-hide.
+- **Cursor**: right-click the thin dock divider and choose **Mac Cursor**, **Large Mac Cursor** or **Extra Large Mac Cursor**.
+  This changes the normal arrow across Windows. Text, link and resize pointers keep their usual shapes.
+  Choose **Windows Cursor** (the default) to switch back. Turning DockBar off restores your Windows scheme
+  and remembers your choice for next time.
 - **First run** copies the apps pinned to your Windows taskbar.
 - **Menu bar**: File, Edit, View and Window send the usual Windows shortcuts (such as Ctrl+C) to the app in front, so an
   item does nothing in an app that lacks that shortcut.

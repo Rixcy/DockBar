@@ -444,6 +444,8 @@ vector<MenuItem> dockSettingsMenu() {
     v.push_back(menuSep());
     v.push_back(mi(L"Magnification", [] { regSet(L"Magnify", !magnify()); dockInvalidate(); }, magnify()));
     v.push_back(mi(L"Automatically Hide the Dock", [] { regSet(L"AutoHide", !autoHide()); D.leftAt = nowSec(); dockLayout(); }, autoHide()));
+    v.push_back(menuSep());
+    addCursorOptions(v);
     return v;
 }
 static void contextMenu(const ItemPtr& i) {

@@ -75,7 +75,7 @@ bool darkTheme();
 wstring regGetStr(const wchar_t* name, const wstring& def = L"");
 void regSetStr(const wchar_t* name, const wstring& v);
 DWORD regGet(const wchar_t* name, DWORD def);
-void regSet(const wchar_t* name, DWORD v);
+bool regSet(const wchar_t* name, DWORD v);
 
 void openUri(const wchar_t* uri, const wchar_t* args = nullptr);
 void sendKeys(std::initializer_list<WORD> keys);
@@ -134,6 +134,7 @@ struct MenuItem {
     wstring text, key;
     std::function<void()> fn;
     bool enabled = true, checked = false, sep = false;
+    std::function<void(G::Graphics&, G::RectF)> preview;
 };
 MenuItem menuSep();
 enum MenuPlace { MENU_BELOW, MENU_ABOVE };
@@ -142,9 +143,14 @@ void closeMenu();
 bool menuOpen();
 void menuPoll();                             // closes the menu on outside click or Esc
 
+// ---------- cursor.cpp ----------
+void addCursorOptions(vector<MenuItem>& items);
+void cursorStart();
+bool cursorRestore();
+
 // ---------- taskbar.cpp ----------
 void taskbarHide();                          // remembers the user's own setting first
-void taskbarRestore();
+void restoreDesktop(bool showTaskbar = false);
 void taskbarEnforce();                       // Explorer sometimes shows it again
 void taskbarPeek();
 bool taskbarPeeking();

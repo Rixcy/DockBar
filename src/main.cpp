@@ -96,7 +96,7 @@ static int uninstall() {
     if (MessageBoxW(nullptr, L"Remove DockBar?\n\nThe normal Windows taskbar will come back and DockBar's settings will be deleted.", APP_NAME,
                     MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) != IDYES) return 0;
     stopRunning();
-    if (regGet(L"TaskbarHidden", 0)) taskbarRestore();
+    restoreDesktop();
     RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, APP_NAME);
     RegDeleteKeyValueW(HKEY_CURRENT_USER, APPROVED, APP_NAME);
     RegDeleteTreeW(HKEY_CURRENT_USER, UNINST);
@@ -190,6 +190,7 @@ void turnOn() {
     trayIcon(false);
     watchdogStart();      // first, so nothing is hidden without a safety net
     taskbarHide();
+    cursorStart();
     barsStatus();
     barsCreate();
     dockCreate();
@@ -210,7 +211,7 @@ static void tearDown() {
     closeMenu();
     dockDestroy();
     barsDestroy();
-    taskbarRestore();
+    restoreDesktop(true);
 }
 void turnOff() {
     if (!gOn) return;
@@ -297,7 +298,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     return DefWindowProcW(h, m, w, l);
 }
 static LONG WINAPI onCrash(EXCEPTION_POINTERS*) {
-    if (regGet(L"TaskbarHidden", 0)) taskbarRestore();
+    restoreDesktop();
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -327,9 +328,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
         tell(has(L"--off") ? CMD_OFF : has(L"--toggle") ? CMD_TOGGLE : has(L"--quit") ? CMD_QUIT : CMD_ON);
         return 0;
     }
-    if (has(L"--off") || has(L"--quit")) { // nothing is running: just make sure the taskbar is there
+    if (has(L"--off") || has(L"--quit")) { // nothing is running: restore any outstanding desktop changes
         regSet(L"Enabled", 0);
-        taskbarRestore();
+        restoreDesktop(true);
         return 0;
     }
 
@@ -352,7 +353,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     // At sign-in DockBar can start before Explorer has made its taskbar.
     for (int i = 0; i < 60 && has(L"--startup") && !FindWindowW(L"Shell_TrayWnd", nullptr); i++) Sleep(250);
     if (has(L"--startup") && !regGet(L"Enabled", 1)) {
-        if (regGet(L"TaskbarHidden", 0)) taskbarRestore();
+        restoreDesktop();
         trayIcon(true);
     } else turnOn();
 
