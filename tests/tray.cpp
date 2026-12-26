@@ -171,7 +171,7 @@ static const TrayIcon* named(const vector<TrayIcon>& v, const wchar_t* text) {
     for (auto& t : v) if (t.label() == text) return &t;
     return nullptr;
 }
-static int rowOf(const wchar_t* text) { auto v = trayIcons(false); for (size_t i = 0; i < v.size(); i++) if (v[i].label() == text) return (int)i; return -1; }
+static int rowOf(const wchar_t* text) { auto v = trayIcons(); for (size_t i = 0; i < v.size(); i++) if (v[i].label() == text) return (int)i; return -1; }
 static HWND primaryBar() {
     for (HWND h = nullptr; (h = FindWindowExW(nullptr, h, L"DockBarMenuBar", nullptr));)
         if (MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) == primaryMonitor()) return h;
@@ -188,10 +188,11 @@ static int run() {
     HANDLE blue = role(L"--sample 0 \"Blue sample\"");
     role(L"--sample 1 \"White sample\"");
     vector<wstring> ahk;
-    for (auto exe : {L"AutoHotkey64.exe", L"AutoHotkey32.exe"}) {
+    int copy = 0;
+    for (auto exe : {L"AutoHotkey64.exe", L"AutoHotkey64.exe", L"AutoHotkey32.exe"}) { // two scripts share one program
         wstring p = wstring(L"C:\\Program Files\\AutoHotkey\\v2\\") + exe;
         if (!fileExists(p)) { printf("skip  %ls is not installed\n", exe); continue; }
-        wstring script = dirName(me) + L"\\" + stem(exe) + L".ahk";
+        wstring script = dirName(me) + L"\\" + stem(exe) + (copy++ ? L" extra.ahk" : L".ahk");
         if (FILE* f = _wfopen(script.c_str(), L"w")) { fputs("#Requires AutoHotkey v2.0\nPersistent\n", f); fclose(f); }
         kids.push_back(start(L"\"" + p + L"\" \"" + script + L"\""));
         ahk.push_back(fileName(script));
@@ -214,7 +215,7 @@ static int run() {
     trayPoll();
 
     check(FindWindowW(L"Shell_TrayWnd", nullptr) != real && explorerTray() == real, "DockBar listens in front of Explorer and still finds the real taskbar");
-    auto all = trayIcons(false);
+    auto all = trayIcons();
     check(named(all, L"Blue sample") && named(all, L"White sample"), "icons added before DockBar started are listed");
     for (auto& a : ahk) check(named(all, a.c_str()), ("AutoHotkey script is listed: " + std::string(a.begin(), a.end())).c_str());
     check(ask(hBlue, ASK_RESULT) == 1, "a program adding its icon again is told it worked");
@@ -275,20 +276,51 @@ static int run() {
     sName = L"6-kept";
     trayTidy();
     pump(200);
-    check(trayIcons(true).size() == 2 && trayIcons(false).size() == ahk.size(), "icons kept on the taskbar in Windows sit in the bar itself");
+    check(trayIcons(true).size() == 2 && trayIcons().size() == ahk.size() + 2, "icons kept on the taskbar in Windows start out pinned");
     LRESULT at = ask(hWhite, ASK_RECT);
     toBar(WM_RBUTTONUP, LOWORD(at) - br.left + 6);
     pump(100);
     check((ask(hWhite, ASK_EVENT, 5) & 0xFFFF) == WM_CONTEXTMENU, "an icon in the bar takes clicks too");
 
+    // Pinning from the list.
+    auto pinRow = [&](const wchar_t* text) {
+        RECT mr;
+        GetWindowRect(menu, &mr);
+        LPARAM at = MAKELPARAM(mr.right - mr.left - (int)(36 * s), (int)((21 + 28 * (rowOf(text) + .5f)) * s));
+        SendMessageW(menu, WM_MOUSEMOVE, 0, at);
+        SendMessageW(menu, WM_LBUTTONUP, 0, at);
+        pump(100);
+    };
+    auto pinned = [](const wchar_t* text) { return named(trayIcons(true), text) != nullptr; };
+    sName = L"7-pins";
+    int left = LOWORD(ask(hWhite, ASK_RECT)) - br.left; // the arrow is left of the pinned icons, whose order can vary
+    for (int back : {14, 44}) if (!menuOpen()) toBar(WM_LBUTTONDOWN, left - (int)(back * s));
+    menu = FindWindowW(L"DockBarMenu", nullptr);
+    check(menu != nullptr, "the list still opens with icons in the bar");
+    LRESULT quiet = ask(hWhite, ASK_EVENT, 6);
+    for (auto& a : ahk) pinRow(a.c_str()); // the first two scripts run in the same program
+    check(menuOpen() && trayIcons(true).size() == ahk.size() + 2, "several icons can be pinned without the list closing");
+    if (ahk.size() > 1) {
+        pinRow(ahk[1].c_str());
+        check(pinned(ahk[0].c_str()) && !pinned(ahk[1].c_str()), "each AutoHotkey script has its own pin");
+    }
+    pinRow(L"White sample");
+    check(!pinned(L"White sample") && ask(hWhite, ASK_EVENT, 6) == quiet, "unpinning wins over Windows, and the click does not reach the program");
+    closeMenu();
+    trayStop();
+    trayStart();
+    pump(1000);
+    check(!pinned(L"White sample") && (ahk.empty() || pinned(ahk[0].c_str())) && trayIcons().size() == ahk.size() + 2, "pins are remembered after a restart");
+
+    size_t still = trayIcons(true).size();
     ask(hWhite, DO_DELETE);
     TerminateProcess(blue, 0);
     WaitForSingleObject(blue, 2000);
     trayTidy();
-    check(trayIcons(true).empty(), "removed icons and icons of ended programs disappear");
+    check(trayIcons().size() == ahk.size() && trayIcons(true).size() == still, "removed icons and icons of ended programs disappear");
 
     trayStop();
-    check(FindWindowW(L"Shell_TrayWnd", nullptr) == real && trayIcons(false).empty(), "turning off hands everything back to Explorer");
+    check(FindWindowW(L"Shell_TrayWnd", nullptr) == real && trayIcons().empty(), "turning off hands everything back to Explorer");
     check(ask(real, ASK_COUNT) == before - 1, "Explorer's own list is still right afterwards"); // the ended program is Explorer's to tidy
     barsDestroy();
     for (HANDLE h : kids) if (h) TerminateProcess(h, 0);

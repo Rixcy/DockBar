@@ -13,6 +13,7 @@ void closeMenu() {}
 void updateMenu(vector<MenuItem>) {}
 vector<TrayIcon> trayIcons(bool) { return {}; }
 void trayClick(const TrayIcon&, bool) {}
+void trayPin(const TrayIcon&, bool) {}
 wstring TrayIcon::label() const { return {}; }
 void drawSmallIcon(G::Graphics&, const SmallIcon&, G::RectF, G::Color) {}
 bool menuOpen() { return false; }
@@ -22,6 +23,8 @@ bool taskbarPeeking() { return false; }
 void appbarSet(HWND, UINT, RECT) {}
 void appbarRemove(HWND) {}
 void turnOff() {}
+void toggleMacKeys() {}
+bool macKeysOn() { return false; }
 void wake() {}
 bool startsWithWindows() { return false; }
 void setStartWithWindows(bool) {}

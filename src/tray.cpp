@@ -40,8 +40,8 @@ static LRESULT toExplorer(UINT m, WPARAM w, LPARAM l) {
     return h && SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG, 4000, &r) ? (LRESULT)r : 0;
 }
 
-// ---------- Icons the user keeps on the taskbar ----------
-// Settings > Personalisation > Taskbar > Other system tray icons.
+// ---------- Pinned icons ----------
+// Until the user pins or unpins an icon here, it follows Windows: Settings > Personalisation > Taskbar > Other system tray icons.
 struct Choice {
     GUID guid; DWORD uid; wstring exe;
     bool operator==(const Choice& o) const { return guid == o.guid && uid == o.uid && exe == o.exe; }
@@ -81,6 +81,25 @@ static bool kept(const TrayIcon& t) {
     return false;
 }
 
+// The registry value that remembers the user's own choice. The program's folder is left out, as updates often change it.
+static wstring pinValue(const TrayIcon& t) {
+    WCHAR id[64] = {};
+    if (t.guid != GUID_NULL) StringFromGUID2(t.guid, id, 64); else _snwprintf(id, 63, L"%u", t.uid);
+    wstring name = L"TrayPin " + lower(fileName(t.exe)) + L" " + id;
+    if (lower(fileName(t.exe)).find(L"autohotkey") == 0) { // one program runs every script; its window title starts with the script's path
+        WCHAR title[1024] = {};
+        GetWindowTextW(t.hwnd, title, 1024);
+        wstring s = title;
+        name += L" " + lower(s.substr(0, s.rfind(L" - AutoHotkey")));
+    }
+    return name;
+}
+static bool isPinned(const TrayIcon& t) {
+    const DWORD unset = 2;
+    DWORD v = regGet(pinValue(t).c_str(), unset);
+    return v == unset ? kept(t) : v != 0;
+}
+
 // ---------- The list ----------
 static void changed() { SetTimer(gCtl, T_TRAY, 30, nullptr); } // several changes at once are drawn once
 
@@ -112,7 +131,7 @@ static void put(const NotifyMsg& m) {
         t.exe = plainPath(m.exe);
         if (t.exe.empty()) t.exe = identOf(t.hwnd).exe;
         t.app = ieq(fileName(t.exe), L"explorer.exe") ? L"Windows" : appName({L"", t.exe});
-        t.inBar = kept(t);
+        t.pinned = isPinned(t);
         if (!find(n)) sIcons.push_back(t);
     }
     TrayIcon* t = find(n);
@@ -134,9 +153,9 @@ wstring TrayIcon::label() const {
     if (s.empty()) return app;
     return s.size() > 48 ? s.substr(0, 47) + L"\u2026" : s;
 }
-vector<TrayIcon> trayIcons(bool inBar) {
+vector<TrayIcon> trayIcons(bool pinnedOnly) {
     vector<TrayIcon> v;
-    for (auto& t : sIcons) if (!t.hidden && t.image.bmp && t.inBar == inBar) v.push_back(t);
+    for (auto& t : sIcons) if (!t.hidden && t.image.bmp && (t.pinned || !pinnedOnly)) v.push_back(t);
     // By program, so an icon keeps its place when its text changes.
     std::sort(v.begin(), v.end(), [](const TrayIcon& a, const TrayIcon& b) {
         int c = lstrcmpiW(a.app.c_str(), b.app.c_str());
@@ -265,7 +284,12 @@ void trayTidy() {
     vector<Choice> k = readKept();
     if (k == sKept) return;
     sKept = k;
-    for (auto& t : sIcons) t.inBar = kept(t);
+    for (auto& t : sIcons) t.pinned = isPinned(t);
+    changed();
+}
+void trayPin(const TrayIcon& t, bool on) {
+    regSet(pinValue(t).c_str(), on);
+    for (auto& i : sIcons) i.pinned = isPinned(i);
     changed();
 }
 

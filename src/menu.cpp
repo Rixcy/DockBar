@@ -9,6 +9,7 @@ static struct Menu {
     Surface surf;
     float s = 1, wide = 0, indent = 0;
     int hot = -1, x = 0, y = 0, margin = 0;
+    bool hotPin = false;        // the pointer is on that row's pin
     POINT anchor{};
     MenuPlace place = MENU_BELOW;
     bool wasDown = false, armed = false;
@@ -18,9 +19,22 @@ static struct Menu {
 MenuItem menuSep() { MenuItem m; m.sep = true; return m; }
 bool menuOpen() { return M.hwnd != nullptr; }
 
+static const float PIN = 24;    // width of the pin button at the end of a row
 static float trailingWidth(const MenuItem& item, float s) {
     if (item.preview) return 24 * s;
-    return item.key.empty() ? 0 : textWidth(item.key, F_TEXT, 13 * s) + 12 * s;
+    return (item.key.empty() ? 0 : textWidth(item.key, F_TEXT, 13 * s) + 12 * s) + (item.pin ? PIN * s : 0);
+}
+// A pushpin: filled once pinned, an outline until then.
+static void drawPin(G::Graphics& g, float cx, float cy, float s, G::Color c, bool pinned) {
+    auto P = [&](float x, float y) { return G::PointF(cx + x * s, cy + y * s); };
+    G::PointF body[] = {P(-3.2f, -6), P(3.2f, -6), P(2.2f, -4.4f), P(2.2f, -1.2f), P(4.2f, 1.4f), P(-4.2f, 1.4f), P(-2.2f, -1.2f), P(-2.2f, -4.4f)};
+    if (!pinned) c = G::Color((BYTE)(c.GetA() * 6 / 10), c.GetR(), c.GetG(), c.GetB());
+    G::Pen pen(c, 1.2f * s);
+    pen.SetStartCap(G::LineCapRound); pen.SetEndCap(G::LineCapRound); pen.SetLineJoin(G::LineJoinRound);
+    G::SolidBrush b(c);
+    if (pinned) g.FillPolygon(&b, body, 8);
+    g.DrawPolygon(&pen, body, 8);
+    g.DrawLine(&pen, P(0, 1.4f), P(0, 6));
 }
 
 static void render() {
@@ -75,8 +89,18 @@ static void render() {
         float kw = trailingWidth(it, s);
         drawText(*g, it.text, F_TEXT, 13 * s, c, G::RectF(r.X + M.indent, r.Y, r.Width - M.indent - 10 * s - kw, r.Height));
         if (it.preview) it.preview(*g, r);
-        else if (kw) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
-                         G::RectF(r.GetRight() - 10 * s - kw, r.Y, kw, r.Height), G::StringAlignmentFar);
+        else if (!it.key.empty()) drawText(*g, it.key, F_TEXT, 13 * s, hot ? c : G::Color(c.GetA() * 5 / 10, c.GetR(), c.GetG(), c.GetB()),
+                         G::RectF(r.GetRight() - 10 * s - kw, r.Y, it.pin ? kw - PIN * s : kw, r.Height), G::StringAlignmentFar);
+        if (it.pin) {
+            float cx = r.GetRight() - 15 * s, cy = r.Y + r.Height / 2;
+            if (hot && M.hotPin) {
+                G::GraphicsPath bp;
+                roundRect(bp, G::RectF(cx - 11 * s, cy - 11 * s, 22 * s, 22 * s), 5 * s);
+                G::SolidBrush b(G::Color(60, 255, 255, 255));
+                g->FillPath(&b, &bp);
+            }
+            drawPin(*g, cx, cy, s, c, it.pinned);
+        }
     }
     g.reset();
     M.surf.present(M.hwnd, M.x, M.y);
@@ -87,6 +111,7 @@ static int hit(LPARAM lp) {
         if (!M.items[i].sep && M.rects[i].Contains(x, y)) return (int)i;
     return -1;
 }
+static bool onPin(int i, float x) { return i >= 0 && M.items[i].pin && x >= M.rects[i].GetRight() - (PIN + 4) * M.s; }
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (h == M.hwnd) switch (m) {
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -95,7 +120,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         TrackMouseEvent(&t);
         int i = hit(l);
         if (i >= 0) M.armed = true;
-        if (i != M.hot) { M.hot = i; render(); }
+        bool pin = onPin(i, (float)GET_X_LPARAM(l));
+        if (i != M.hot || pin != M.hotPin) { M.hot = i; M.hotPin = pin; render(); }
         return 0;
     }
     case WM_MOUSELEAVE:
@@ -106,6 +132,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         int i = hit(l);
         // A right-click that opened the menu must not also pick what appeared under the pointer.
         if (i < 0 || !M.items[i].enabled || !M.armed) return 0;
+        if (m == WM_LBUTTONUP && onPin(i, (float)GET_X_LPARAM(l))) { // stays open, to pin several in a row
+            auto pin = M.items[i].pin;
+            pin();
+            return 0;
+        }
         if (auto click = M.items[i].click) { // stays open for a double click; closes when the program comes to the front
             if (m == WM_RBUTTONUP) closeMenu();
             click(m == WM_RBUTTONUP);
@@ -157,6 +188,7 @@ void openMenu(vector<MenuItem> items, POINT a, MenuPlace place, std::function<vo
     M.wide = 0;
     M.onClose = onClose;
     M.hot = -1;
+    M.hotPin = false;
     M.armed = false;
     layout();
     M.hwnd = makeOverlay(L"DockBarMenu", proc, nullptr);
@@ -176,6 +208,7 @@ void updateMenu(vector<MenuItem> items) {
         POINT p;
         GetCursorPos(&p);
         M.hot = hit(MAKELPARAM(p.x - M.x, p.y - M.y));
+        M.hotPin = onPin(M.hot, (float)(p.x - M.x));
     }
     render();
 }

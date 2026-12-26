@@ -151,6 +151,8 @@ struct MenuItem {
     bool enabled = true, checked = false, sep = false;
     SmallIcon image;
     std::function<void(bool right)> click;   // instead of fn: takes both buttons, and a left click leaves the menu open
+    std::function<void()> pin;               // adds a pin button at the end of the row
+    bool pinned = false;
     std::function<void(G::Graphics&, G::RectF)> preview;
 };
 MenuItem menuSep();
@@ -185,7 +187,7 @@ struct TrayIcon {
     wstring tip, exe, app;
     SmallIcon image;
     bool hidden = false;
-    bool inBar = false;     // kept on the taskbar in Windows Settings, so shown in the bar itself
+    bool pinned = false;    // shown in the bar itself, as well as in the list
     wstring label() const;
 };
 HWND explorerTray();                         // the real taskbar, never our stand-in
@@ -193,8 +195,9 @@ void trayStart();
 void trayStop();
 void trayPoll();                             // stay in front of Explorer's taskbar window
 void trayTidy();                             // drop icons of ended programs, reread the user's choices
-vector<TrayIcon> trayIcons(bool inBar);
+vector<TrayIcon> trayIcons(bool pinnedOnly = false);
 void trayClick(const TrayIcon& t, bool right);
+void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script
 
 // ---------- dock.cpp ----------
 void dockCreate();

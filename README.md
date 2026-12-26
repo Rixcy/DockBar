@@ -33,8 +33,9 @@ To remove it: Settings > Apps > Installed apps > DockBar > Uninstall.
 - **Status icons** open Windows Quick Settings, Search, and Notifications. Quick Settings and Notifications appear just
   below the menu bar. Scroll over the speaker to change the volume.
 - **Other apps' icons** (AutoHotkey, OneDrive and so on): click the small down arrow left of the status icons. Click,
-  double-click and right-click work as they do on the Windows taskbar. Icons you keep on the taskbar in Windows Settings
-  sit in the menu bar itself; **Choose Icons for the Menu Bar** in the list opens that page.
+  double-click and right-click work as they do on the Windows taskbar. Click the pin at the end of a row to keep that icon
+  in the menu bar, and click it again to take it out. Pin as many as you like; each AutoHotkey script has its own pin.
+  Icons you already keep on the Windows taskbar start out pinned.
 - **An icon is missing?** Restart its app. A few apps, mostly ones run as administrator, only announce their icon when
   they start. Apple menu > Show Windows Taskbar for 10 Seconds always shows them all.
 - With several monitors, each has a menu bar; the dock is on the main one.

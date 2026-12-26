@@ -169,7 +169,7 @@ static void render(Bar& b) {
     if (S.sound) put(B_SOUND, 38 * s);
     if (S.battery) put(B_BATTERY, (S.percent == 100 ? 74 : 66) * s);
     for (int i = (int)b.icons.size(); i-- && rx > W / 2;) put(B_COUNT + i, 30 * s);
-    if (!trayIcons(false).empty()) put(B_TRAY, 28 * s);
+    if (!trayIcons().empty()) put(B_TRAY, 28 * s);
     for (int i = B_LOGO; i <= B_HELP; i++) {
         float w = i == B_LOGO ? 34 * s : textWidth(label[i], i == B_APP ? F_BOLD : F_TEXT, px) + 20 * s;
         if (x + w > rx) break;
@@ -318,17 +318,16 @@ static vector<MenuItem> menuFor(int id) {
         v.push_back(act(L"Windows Help", [] { openUri(L"ms-contact-support:"); }));
         break;
     case B_TRAY:
-        for (auto& t : trayIcons(false)) {
+        for (auto& t : trayIcons()) {
             MenuItem m;
             m.text = t.label();
             if (lower(m.text).find(lower(t.app)) == wstring::npos) m.key = t.app;
             m.image = t.image;
             m.click = [t](bool right) { trayClick(t, right); };
+            m.pinned = t.pinned;
+            m.pin = [t] { trayPin(t, !t.pinned); };
             v.push_back(m);
         }
-        if (v.empty()) break;
-        v.push_back(menuSep());
-        v.push_back(act(L"Choose Icons for the Menu Bar\u2026", [] { openUri(L"ms-settings:taskbar"); }));
         break;
     }
     (void)A;
@@ -503,7 +502,7 @@ void barsTray() {
     static bool arrow = false;
     vector<std::shared_ptr<G::Bitmap>> now;
     for (auto& t : trayIcons(true)) now.push_back(t.image.bmp);
-    bool more = !trayIcons(false).empty();
+    bool more = !trayIcons().empty();
     if (now == shown && more == arrow) return;
     shown = now;
     arrow = more;
