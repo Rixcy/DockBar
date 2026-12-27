@@ -158,7 +158,8 @@ static void CALLBACK onWinEvent(HWINEVENTHOOK, DWORD ev, HWND h, LONG obj, LONG 
         if (c == L"#32768") trayMenuSeen(h);
     }
     if (ev != EVENT_OBJECT_DESTROY && GetAncestor(h, GA_ROOT) != h) return;
-    if (ev == EVENT_SYSTEM_FOREGROUND) foreground(h);
+    if (ev == EVENT_SYSTEM_FOREGROUND) { foreground(h); titlebarsSync(); }
+    else titlebarSeen(h);
     if (ev == EVENT_SYSTEM_FOREGROUND || ev == EVENT_OBJECT_SHOW || ev == EVENT_OBJECT_UNCLOAKED) flyoutSeen(h);
     SetTimer(gCtl, T_REFRESH, 90, nullptr);
 }
@@ -228,6 +229,7 @@ void turnOn() {
     const DWORD ev[4][2] = {{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
                             {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
     for (int i = 0; i < 4; i++) sHooks[i] = SetWinEventHook(ev[i][0], ev[i][1], nullptr, onWinEvent, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    titlebarsApply();
     SetTimer(gCtl, T_SLOW, 1000, nullptr);
     SetTimer(gCtl, T_FAST, 100, nullptr);
     checkTrash();
@@ -238,6 +240,7 @@ static void tearDown() {
     if (!gOn) return;
     gOn = false;
     macKeysStop();
+    titlebarsApply();
     for (auto& h : sHooks) { if (h) UnhookWinEvent(h); h = nullptr; }
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
     closeSpotlight();
@@ -293,6 +296,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             taskbarEnforce();
             trayPoll();
             checkFullscreen();
+            titlebarsSync();
             break;
         }
         case T_REBUILD: KillTimer(h, T_REBUILD); rebuild(); break;

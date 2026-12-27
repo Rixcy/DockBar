@@ -112,6 +112,15 @@ files. It keeps the index in memory, reads no document contents and saves no sea
 DockBar refreshes the index in the background if Windows reported a name change in a watched folder or the last scan
 was more than 30 seconds ago.
 
+## Mac title bars
+
+These are off until you turn them on in Settings, under **Appearance**. The red, yellow and green buttons then sit at the
+left of each window, with its title in the middle. They close, minimise and maximise or restore. Dragging, double-clicking
+and snapping work as before.
+
+Apps that draw their own title bar keep it, including most browsers, File Explorer and Windows Terminal. So do programs
+that run as administrator, because Windows ignores DockBar's clicks there.
+
 ## Settings
 
 <picture>
@@ -124,7 +133,7 @@ Choose **DockBar Settings…** from the DockBar icon, the Apple menu or the dock
 | Page | What you can change |
 | --- | --- |
 | Dock | Size, magnification, which side and display it's on, auto-hide, separators, and a lock against accidental dragging |
-| Appearance | Eight themes, dock and menu bar transparency |
+| Appearance | Eight themes, dock and menu bar transparency, and [Mac title bars](#mac-title-bars) |
 | Menu Bar | What it shows, and how it writes the time |
 | Icons | Mac, dark, mono or original Windows icons, or your own picture for any app |
 | Cursor & Keyboard | A Mac arrow in three sizes or your own cursor, and [Mac keyboard shortcuts](#mac-keyboard-shortcuts) |
@@ -184,7 +193,7 @@ That makes `DockBar.exe`. Run it with `--portable` to try it without installing.
 The scripts in `tests` check a build. Run them on Windows, except `tests/run.sh`, which checks the Mac keyboard shortcuts
 and Spotlight under Wine.
 
-You can also run `RUNNER=wine tests/menubar.sh` and `RUNNER=wine tests/badges.sh` after building. The badge test
+You can also run `RUNNER=wine` with `tests/menubar.sh`, `tests/titlebars.sh` and `tests/badges.sh` after building. The badge test
 tries `SetOverlayIcon` first. If Wine reports success without sending the badge, the test prints a skip for API delivery
 and runs the same checks with direct taskband messages. Use `--api` to require API delivery or `--messages` to test
 the messages alone. Windows requires API delivery by default.

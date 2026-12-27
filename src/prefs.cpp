@@ -9,7 +9,7 @@ static struct { const wchar_t* name; int Prefs::*at; int lo, hi; } const FIELDS[
     {L"Dots", &Prefs::dots, 0, 1}, {L"Bounce", &Prefs::bounce, 0, 1},
     {L"Theme", &Prefs::theme, 0, 7}, {L"DockClear", &Prefs::dockClear, 0, 100}, {L"BarClear", &Prefs::barClear, 0, 100},
     {L"Bar", &Prefs::bar, 0, 1}, {L"BarAll", &Prefs::barAll, 0, 1}, {L"BarItems", &Prefs::barItems, 0, 0x1FF},
-    {L"Clock", &Prefs::clock, 0, 24}, {L"IconStyle", &Prefs::iconStyle, 0, 3},
+    {L"Clock", &Prefs::clock, 0, 24}, {L"IconStyle", &Prefs::iconStyle, 0, 3}, {L"TitleBars", &Prefs::titleBars, 0, 1},
 };
 void loadPrefs() {
     // Version 1 stored one of three sizes.
