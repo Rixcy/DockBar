@@ -334,11 +334,6 @@ static void pageLook(Paint& p) {
     p.slider(L"Dock", L"Solid", L"Clear", 0, 100, gP.dockClear, true, [](int v, bool done) { dockLive(!done); gP.dockClear = v; dockLayout(); if (done) apply(); });
     p.slider(L"Menu bar", L"Solid", L"Clear", 0, 100, gP.barClear, true, [](int v, bool done) { gP.barClear = v; barsRestyle(); if (done) apply(); });
     p.end();
-    p.heading(L"Windows");
-    p.begin();
-    p.toggle(L"Mac title bars", L"Moves the window buttons to the left. Apps that draw their own title bar keep it.", gP.titleBars,
-             [](bool v) { gP.titleBars = v; titlebarsApply(); apply(); });
-    p.end();
 }
 static void item(Paint& p, const wchar_t* t, const wchar_t* sub, int bit) {
     p.toggle(t, sub, gP.barItems & bit, [bit](bool v) { gP.barItems = v ? gP.barItems | bit : gP.barItems & ~bit; barsStatus(true); apply(); });
@@ -501,7 +496,6 @@ static void pageGeneral(Paint& p) {
         gP = Prefs();
         resetCursor();
         if (macKeysOn()) toggleMacKeys();
-        titlebarsApply();
         rebuild();
         apply();
     });
@@ -562,11 +556,19 @@ static void paint() {
     g->FillRectangle(&side, 0.f, 0.f, SIDE, h);
     g->FillRectangle(&edge, SIDE - 1, 0.f, 1.f, h);
 
+    static const DWORD LIGHTS[2] = {0xFFFF5F57, 0xFFFEBC2E};
     bool over = W.hot == L"close" || W.hot == L"min";
     for (int i = 0; i < 3; i++) {
         G::RectF r(18.f + i * 21, 18, 13, 13);
-        drawLight(*g, i, r, i < 2, i < 2 && over);
+        G::SolidBrush b(i < 2 ? G::Color((G::ARGB)LIGHTS[i]) : c.track);
+        g->FillEllipse(&b, r);
         if (i == 2) continue;
+        if (over) {
+            G::Pen k(G::Color(150, 60, 20, 0), 1.3f);
+            float mx = r.X + 6.5f, my = r.Y + 6.5f;
+            if (i == 0) { g->DrawLine(&k, mx - 2.6f, my - 2.6f, mx + 2.6f, my + 2.6f); g->DrawLine(&k, mx + 2.6f, my - 2.6f, mx - 2.6f, my + 2.6f); }
+            else g->DrawLine(&k, mx - 3.2f, my, mx + 3.2f, my);
+        }
         G::RectF hit = r;
         hit.Inflate(4, 6);
         p.add(i ? L"min" : L"close", hit).click = i ? std::function<void()>([] { ShowWindow(W.hwnd, SW_MINIMIZE); }) : [] { PostMessageW(W.hwnd, WM_CLOSE, 0, 0); };

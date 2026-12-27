@@ -103,7 +103,7 @@ struct Prefs {              // everything the Settings window can change; sizes 
     int edge = EDGE_BOTTOM, locked = 0, autoHide = 0, dots = 1, bounce = 1;
     int theme = 0, dockClear = 55, barClear = 70; // clear: 0 solid, 100 only the blurred wallpaper
     int bar = 1, barAll = 1, barItems = 0xFF, clock = 0; // clock: 0 as Windows, 12 or 24
-    int iconStyle = ICONS_MAC, titleBars = 0;
+    int iconStyle = ICONS_MAC;
     wstring display;        // device name of the dock's monitor; empty for the main one
 };
 extern Prefs gP;
@@ -290,12 +290,6 @@ void barsRestyle();                          // theme or transparency changed
 int barHeight(HMONITOR m);                   // 0 when that monitor has no menu bar
 void barsTray();                             // other programs' icons changed
 bool barsTrayRect(const TrayIcon& t, RECT& r); // where that icon is on screen
-
-// ---------- titlebars.cpp ----------
-void drawLight(G::Graphics& g, int i, G::RectF r, bool lit, bool glyph, bool pressed = false); // 0 close, 1 minimise, 2 zoom
-void titlebarsApply();                       // turned on or off, here or with DockBar itself
-void titlebarSeen(HWND h);                   // a window appeared, changed or went away
-void titlebarsSync();                        // check every window
 
 // ---------- mackeys.cpp ----------
 bool macKeysOn();                            // while DockBar is off: whether they start with it
