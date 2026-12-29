@@ -224,6 +224,7 @@ void turnOn() {
     barsCreate();
     dockCreate();
     trayStart();
+    notificationsStart();
     sWallSig = wallpaperSignature();
     const DWORD ev[4][2] = {{EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND}, {EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND},
                             {EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE}, {EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED}};
@@ -242,6 +243,7 @@ static void tearDown() {
     for (int t : {T_REFRESH, T_SLOW, T_FAST, T_REBUILD, T_WALL}) KillTimer(gCtl, t);
     closeSpotlight();
     closeMenu();
+    notificationsStop();
     trayStop();
     dockDestroy();
     barsDestroy();
@@ -280,6 +282,7 @@ static LRESULT CALLBACK ctlProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             static int n = 0;
             n++;
             barsStatus();
+            notificationsPoll();
             if (n % 5 == 0) { checkTrash(); watchdogStart(); barsCheckWorkArea(); dockRefreshApps(); }
             trayTidy();
             if (n % 20 == 0 && wallpaperSignature() != sWallSig) rebuild();

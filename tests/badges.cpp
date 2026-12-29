@@ -1,4 +1,4 @@
-// Draw the real dock on a private desktop. Only the sample windows and Explorer's taskbar are stand-ins.
+// Draw the real dock on a private desktop with sample windows, a stand-in taskbar and synthetic Notification Center snapshots.
 #include "../src/dock.cpp"
 #include "../src/icons.cpp"
 #include "controller.h"
@@ -122,7 +122,9 @@ static void setupDock(HWND app) {
         i->appear = {1};
         i->pinned = true;
         i->pin.exe = std::to_wstring(art);
-        if (!art) i->wins = {app};
+        if (!art) { i->wins = {app}; i->pin.aumid = L"Example.Chat"; i->pin.name = L"Chat"; }
+        if (art == 214) i->pin.aumid = L"@launchpad";
+        if (art == 203) i->pin.name = L"Console";
         D.items.push_back(i);
         iconArrived(new IconResult{i->pin.key(), gP.iconStyle, 0, art ? artTile(art) : chatIcon()});
     }
@@ -190,7 +192,7 @@ int wmain(int argc, wchar_t** argv) {
         if (icon) DestroyIcon(icon); // the sender releases its copy immediately
     };
     setupDock(app);
-    auto plain = frame();
+    auto plain = frame(folder.empty() ? L"" : folder + L"\\clear.jpg");
     bool probeWine = !messages && !requireApi && GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version");
     if (probeWine) {
         originalBand = (WNDPROC)SetWindowLongPtrW(band, GWLP_WNDPROC, (LONG_PTR)observeBand);
@@ -237,6 +239,40 @@ int wmain(int argc, wchar_t** argv) {
           "an unreadable icon shows an indicator instead of a stale count");
     set(app, nullptr);
     check(frame() == plain && cleared == 2, "clearing removes the badge from both taskbars");
+
+    NotificationCounts two = {{{L"EXAMPLE.chat", L"Console"}, 2}};
+    dockNotifications(two);
+    auto toasts = frame(folder.empty() ? L"" : folder + L"\\toasts.jpg");
+    check(toasts != plain && target.notifications == 2 && !D.items[3]->notifications,
+          "the app ID beats another app's name and counts once across grouped windows");
+    D.dirty = false;
+    dockNotifications(two);
+    check(!D.dirty && frame() == toasts, "re-reading Notification Center neither adds to the count nor requests a frame");
+    set(app, L"3");
+    check(frame() == three, "the app's own badge replaces the pending count");
+    dockNotifications({{{L"Example.Chat", L"Chat"}, 1}, {{L"Example.Terminal", L"CONSOLE"}, 12}});
+    auto mixed = frame(folder.empty() ? L"" : folder + L"\\mixed.jpg");
+    check(mixed != three && D.items[3]->notifications == 12, "a pinned desktop app with no window matches its unique display name");
+    dockNotifications({{{L"Example.Chat", L"Chat"}, 1}});
+    check(frame() == three, "dismissing another app's notifications leaves the overlay untouched");
+    set(app, nullptr);
+    auto remaining = frame(folder.empty() ? L"" : folder + L"\\remaining.jpg");
+    check(remaining != plain && remaining != toasts && remaining != three && target.notifications == 1,
+          "clearing the overlay reveals the latest remaining count");
+    dockNotifications({{{L"Example.Chat", L""}, 99}});
+    auto ninetyNine = frame();
+    dockNotifications({{{L"Example.Chat", L""}, 100}});
+    auto capped = frame(folder.empty() ? L"" : folder + L"\\capped.jpg");
+    dockNotifications({{{L"Example.Chat", L""}, 125}});
+    check(capped != ninetyNine && capped != plain && frame() == capped, "the display caps counts above 99 at 99+");
+    dockNotifications({});
+    check(frame() == plain, "dismissing the last toast clears the badge");
+    D.items[0]->pin.name = L"Console";
+    dockNotifications({{{L"Other.Chat", L"Chat"}, 3}, {{L"", L"Console"}, 2}, {{L"@launchpad", L""}, 1}});
+    check(frame() == plain, "conflicting IDs, ambiguous names and non-app items get no badge");
+    D.items[0]->pin.name.clear();
+    dockNotifications({});
+
     for (int size : {32, 72, 144}) {
         layout(EDGE_BOTTOM, 1, (float)size);
         set(app, L"1");

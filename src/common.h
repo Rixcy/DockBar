@@ -153,6 +153,7 @@ struct SmallIcon {
 };
 SmallIcon smallIcon(HICON h, bool tintMono = true);
 IconPtr dockBadge(const SmallIcon& image); // null keeps a non-standard overlay as supplied
+IconPtr notificationBadge(unsigned count);
 void drawSmallIcon(G::Graphics& g, const SmallIcon& i, G::RectF r, G::Color ink, float alpha = 1);
 
 // ---------- apps.cpp ----------
@@ -261,6 +262,12 @@ vector<TrayIcon> trayIcons(bool pinnedOnly = false);
 void trayClick(const TrayIcon& t, bool right);
 void trayPin(const TrayIcon& t, bool on);    // remembered for that program, or that AutoHotkey script
 
+// ---------- notifications.cpp ----------
+using NotificationCounts = std::map<std::pair<wstring, wstring>, unsigned>; // (app ID, display name) -> pending toasts
+void notificationsStart();
+void notificationsPoll();
+void notificationsStop();
+
 // ---------- dock.cpp ----------
 HMONITOR dockMonitor();
 struct DockApp { wstring name; IconReq icon; };
@@ -273,6 +280,7 @@ void dockDestroy();
 void dockLayout();                           // monitor, DPI, theme or wallpaper changed
 void dockRefreshApps();
 void dockOverlay(HWND window, HICON icon);    // null clears this window's taskbar badge
+void dockNotifications(NotificationCounts counts); // replaces the entire Notification Center snapshot
 bool dockTick(double dt);                    // one animation frame; true while it needs more
 void dockPoll();
 void dockSetHidden(bool hidden);

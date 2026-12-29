@@ -537,6 +537,22 @@ static IconPtr unreadDot() {
     static IconPtr dot = finish(redDisc(60));
     return dot;
 }
+static const vector<DWORD>& badgeFace() {
+    static const auto face = redDisc(badgeRadius);
+    return face;
+}
+IconPtr notificationBadge(unsigned count) {
+    if (!count) return nullptr;
+    wstring text = count > 99 ? L"99+" : std::to_wstring(count);
+    float px = count > 99 ? 78.f : 118.f;
+    auto b = fromPixels(badgeFace(), N, N);
+    {
+        auto g = gfx(b.get());
+        g->SetTextRenderingHint(G::TextRenderingHintAntiAlias);
+        drawText(*g, text, F_BOLD, px, G::Color::White, G::RectF(badgeX - N / 2, badgeY - N / 2, N, N), G::StringAlignmentCenter);
+    }
+    return finish(pixels(b.get()));
+}
 
 // Redraw a tiny antialiased mark at full size. Its soft pixels record how much of each one the shape covered, so the
 // outline runs where a smooth surface through them crosses half cover. Stretching the pixels themselves only blurs them.
@@ -613,8 +629,7 @@ IconPtr dockBadge(const SmallIcon& image) {
         if (!bounds(v, w, h, 64, mark)) return nullptr;
     }
     // Cache the face and trace the original mark once when the overlay arrives.
-    static const auto discPixels = redDisc(badgeRadius);
-    auto out = discPixels;
+    auto out = badgeFace();
     constexpr int side = 2 * badgeRadius;
     float scale = side * min(.42f / mark.h(), .7f / mark.w());
     auto ink = traceMark(v, w, h, (mark.x0 + mark.x1) / 2.f, (mark.y0 + mark.y1) / 2.f, scale, side);

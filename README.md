@@ -46,9 +46,16 @@ The first time it runs, DockBar copies the apps you've pinned to the Windows tas
 - **Drag the permanent divider beside the Recycle Bin** to resize the dock, or the empty glass at either end to move it to another side of the screen.
 - **Right-click the divider** to add a separator, open **DockBar Settings…** or turn DockBar off. Right-click a separator you added to remove it.
 
-The dock shows the badge an app sends to its Windows taskbar button, such as Discord's unread count. If DockBar can't
-read the badge image, it shows a red dot. Apps that were already open may send their badge only when the count changes
-or you restart the app.
+An app's own taskbar badge, such as Discord's unread count, takes priority. An unreadable badge appears as a red dot.
+Apps that were already open may send their badge only when the count changes or you restart the app.
+
+For apps without a badge, the dock counts notifications still in **Notification Center** (Win+N), up to **99+**.
+Dismiss a notification there and the count drops within a few seconds. This also works for pinned apps with no open
+window. The count can differ from the number of unread messages inside the app.
+
+If Windows asks, allow notification access to enable these counts. DockBar uses only the sending app's ID and name,
+never the message text. If Windows denies access or doesn't support the listener for a standalone app, the dock
+continues to show apps' own badges.
 
 Launchpad opens the Start menu. Drop files on the Recycle Bin to delete them.
 
@@ -187,7 +194,9 @@ and Spotlight under Wine.
 You can also run `RUNNER=wine tests/menubar.sh` and `RUNNER=wine tests/badges.sh` after building. The badge test
 tries `SetOverlayIcon` first. If Wine reports success without sending the badge, the test prints a skip for API delivery
 and runs the same checks with direct taskband messages. Use `--api` to require API delivery or `--messages` to test
-the messages alone. Windows requires API delivery by default.
+the messages alone. Windows requires API delivery by default. The fixture supplies sample Notification Center counts
+so it never needs access to your notifications. To check the listener on Windows 11, compare a toast-only app's badge
+with Win+N, dismiss its notifications one at a time, then check that an app with its own badge still shows that badge.
 
 The program is in `src`, the icon, wallpaper and fonts are in `assets`, and the website is in `docs`.
 

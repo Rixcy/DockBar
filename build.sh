@@ -23,6 +23,6 @@ for f in src/*.cpp; do # one per processor at a time: all of them together need 
 done
 finish
 $CXX -municode -mwindows -static -s -o DockBar.exe "$O"/*.o \
-  -lgdiplus -ldwmapi -lshcore -lwindowscodecs -liphlpapi -lpowrprof -lole32 -loleaut32 -luuid -lshlwapi -lshell32 -lversion -lgdi32 -luser32 -ladvapi32 -lwinhttp
+  -lgdiplus -ldwmapi -lshcore -lwindowscodecs -liphlpapi -lpowrprof -lole32 -loleaut32 -luuid -lshlwapi -lshell32 -lversion -lgdi32 -luser32 -ladvapi32 -lwinhttp -lruntimeobject
 # shlwapi comes before shell32: MinGW's shell32 also claims SHLockShared and friends, and Windows then refuses to start the program.
 ls -l DockBar.exe

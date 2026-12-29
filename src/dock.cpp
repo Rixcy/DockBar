@@ -12,6 +12,8 @@ struct Item {
     size_t order = SIZE_MAX; // position at the last save, new windows follow saved items
     bool pinned = false, dying = false;
     vector<HWND> wins;          // front to back
+    unsigned notifications = 0;
+    IconPtr notificationBadge;
     DockMotion::Spring appear, slide;
     DockMotion::Launch bounce;
     float x = 0, w = 0;         // current layout, along the dock, window coordinates
@@ -46,6 +48,7 @@ static struct Dock {
     std::future<vector<ExplorerFolder>> pendingFolders;
     std::map<wstring, size_t> runningOrder;
     vector<Overlay> overlays;   // most recently set first, independent of window focus
+    NotificationCounts notifications;
     Backdrop backdrop;          // shared with the preview panel
     vector<DWORD> glass;        // blurred wallpaper behind the dock, along the whole screen edge
     RECT glassAt{};
@@ -349,6 +352,55 @@ void dockOverlay(HWND window, HICON icon) {
     dockInvalidate();
 }
 
+// A shortcut and its running windows need not expose the same app ID. Index both,
+// then assign each sender once, regardless of how many windows share the icon.
+static void matchNotifications() {
+    std::map<wstring, Item*> ids;
+    struct Candidate { Item* item; bool hasId; };
+    std::map<wstring, Candidate> names;
+    for (auto& i : D.items) {
+        if (i->kind != K_APP || i->launchpad() || i->dying) continue;
+        bool hasId = false;
+        auto addId = [&](const wstring& id) {
+            if (id.empty()) return;
+            ids[lower(id)] = i.get();
+            hasId = true;
+        };
+        addId(i->pin.aumid);
+        for (HWND h : i->wins) addId(identOf(h).aumid);
+        // Some desktop programs have an ID only when sending a toast. Use an
+        // exact, unambiguous name only if at least one side is missing its ID.
+        for (auto& name : {i->pin.name, stem(i->pin.exe)}) {
+            if (name.empty()) continue;
+            auto [it, added] = names.emplace(lower(name), Candidate{i.get(), hasId});
+            if (!added && it->second.item != i.get()) it->second.item = nullptr;
+        }
+    }
+    std::map<Item*, unsigned> totals;
+    for (auto& [sender, count] : D.notifications) {
+        const auto& [id, name] = sender;
+        auto exact = ids.find(lower(id));
+        if (exact != ids.end()) totals[exact->second] += count;
+        else {
+            auto it = names.find(lower(name));
+            if (it != names.end() && it->second.item && (id.empty() || !it->second.hasId)) totals[it->second.item] += count;
+        }
+    }
+    for (auto& i : D.items) {
+        unsigned count = totals[i.get()];
+        if (count == i->notifications) continue;
+        i->notifications = count;
+        i->notificationBadge = notificationBadge(count);
+        dockInvalidate();
+    }
+}
+
+void dockNotifications(NotificationCounts counts) {
+    if (counts == D.notifications) return;
+    D.notifications = std::move(counts);
+    matchNotifications();
+}
+
 void dockRefreshApps() {
     if (!D.hwnd) return;
     auto& overlays = D.overlays;
@@ -399,6 +451,7 @@ void dockRefreshApps() {
         D.items.insert(at, f);
         alive++;
     }
+    if (!D.notifications.empty()) matchNotifications();
     float cell = D.cell;
     if (alive != was) { fitCell(); if (cell != D.cell) place(); }
     if (previewWindow()) updatePreviews(D.hot->wins);
@@ -463,17 +516,22 @@ static DragImage dragImage() {
 static void drawItem(G::Graphics& g, const Item& i, G::RectF r, float alpha) {
     bool pressed = D.press.get() == &i && D.hover && !D.moved && D.hot == D.press;
     drawIcon(D.surf, iconFor(i), r.X, r.Y, r.Width, alpha, pressed);
-    if (i.wins.empty() || r.Width < 1) return;
+    if (r.Width < 1 || (i.wins.empty() && !i.notificationBadge)) return;
+    // The app knows its unread state. Notification Center is a fallback, never an addition.
+    IconPtr badge = i.notificationBadge;
     for (auto& o : D.overlays) {
         if (std::find(i.wins.begin(), i.wins.end(), o.window) == i.wins.end() || !o.alive()) continue;
-        if (o.badge) {
-            float size = min(r.Width * .5f, max(20 * D.s, r.Width * .47f));
-            drawIcon(D.surf, o.badge, r.GetRight() - size, r.Y, size, alpha);
-        } else {
+        if (!o.badge) {
             float size = min(r.Width * .5f, max(16 * D.s, r.Width * .36f));
             drawSmallIcon(g, o.image, G::RectF(r.GetRight() - size, r.Y, size, size), G::Color::White, alpha);
+            return;
         }
+        badge = o.badge;
         break;
+    }
+    if (badge) {
+        float size = min(r.Width * .5f, max(20 * D.s, r.Width * .47f));
+        drawIcon(D.surf, badge, r.GetRight() - size, r.Y, size, alpha);
     }
 }
 static void render(double now = nowSec()) {
@@ -1063,6 +1121,7 @@ void dockDestroy() {
     DestroyWindow(h);
     D.items.clear();
     D.overlays.clear();
+    D.notifications.clear();
     D.hot = D.press = D.drag = D.released = D.menuFor = nullptr;
     D.label = {};
     D.surf.release();
